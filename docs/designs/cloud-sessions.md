@@ -45,12 +45,9 @@ fully pinned one-liner:
 SETUP_REF=vX.Y.Z /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/sakaal/setup/vX.Y.Z/cloud.sh)"
 ```
 
-An optional positional argument overrides the workspace repo
-(CLOUD-WORKSPACE-REPO), after a `$0` placeholder as with `setup.sh`:
-
-```bash
-SETUP_REF=vX.Y.Z /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/sakaal/setup/vX.Y.Z/cloud.sh)" cloud https://github.com/youruser/my-projects
-```
+It takes no workspace argument: the workspace is the repo attached to the
+session (CLOUD-WORKSPACE-REPO). A positional argument left in an older one-liner
+is reported as ignored.
 
 The logic lives in the repo and evolves with `agent-map.json`; the one-liner
 changes only to move to a newer tag.
@@ -60,18 +57,12 @@ changes only to move to a newer tag.
 1. Clone this repo at `SETUP_REF` into `$SETUP_DIR` (default `~/setup`), or
    fast-forward an existing clone of it; any other content at that path is
    reported and left alone.
-2. Clone the workspace repo into `~/<workspace_dir>`, or fast-forward an
-   existing clone whose origin matches, comparing origins with the same
-   `host/owner/repo` normalization as stage 06. The clone uses HTTPS, which the
-   platform's proxy authenticates for repos attached to the session, so the
-   operator attaches the workspace repo to each session: a private repo outside
-   that scope cannot be cloned (as observed on 2026-10-02, and as the platform
-   documents for its GitHub API requests); an SSH-form repo argument or default
-   is translated to its HTTPS equivalent. `WORKSPACE_DIR` overrides the
-   directory name as on the local host.
+2. Find the workspace repo among the session's attached checkouts
+   (CLOUD-WORKSPACE-REPO); it is never cloned, so the session holds one copy.
+   With none found, or more than one, it reports why and wires no hub.
 3. Deploy `agent-map.json` into the hub and run the shared wiring engine
    (CLOUD-WIRING) from the setup clone; the wiring includes the session-start
-   hook (CLOUD-REFRESH). It runs even when the workspace clone failed, without
+   hook (CLOUD-REFRESH). It runs even when no workspace was found, without
    the hub, so the hook is registered and the next session start retries.
 4. Check the expected variables (CLOUD-ENV-VARS).
 5. Report each outcome as `→` / `!` / `✗` lines, and exit 0 on every path so no
@@ -81,12 +72,13 @@ changes only to move to a newer tag.
 **CLOUD-REFRESH**: Every session start runs `cloud.sh` again from the setup
 clone, through the owning tool's session-start hook. The platform runs the
 setup script only when it builds an environment, and may reuse a built
-environment across sessions; without the refresh, the workspace clone lags the
-repo. The refresh is the same idempotent sequence: it fast-forwards both clones
-(the setup clone stays at `SETUP_REF`), re-applies the wiring and re-checks the
-variables, with network steps bounded by a timeout so a slow host delays the
-session only briefly. The hub links into the workspace clone, so the
-fast-forward refreshes every tool at once. Instructions a tool loads before its
+environment across sessions; without the refresh, the setup clone lags its
+ref. The refresh is the same idempotent sequence: it fast-forwards the setup
+clone (which stays at `SETUP_REF`), finds the attached workspace checkout again,
+re-applies the wiring and re-checks the variables, with network steps bounded
+by a timeout so a slow host delays the session only briefly. The workspace
+checkout is the platform's and is never fetched or moved: the hub links into
+it, so the agent's edits to its `ai/` take effect at once, committed or not. Instructions a tool loads before its
 session-start hook runs take effect from the following session; files the agent
 reads on demand, such as the rules, are current at once.
 
@@ -112,7 +104,7 @@ setting sources, so `~/.claude/settings.json` is loaded; in that container, a
 
 **CLOUD-SUMMARY**: Every run ends with one summary line of what it put in place
 beyond a default session: the setup clone's absolute path with its tag or
-branch and commit; the workspace clone's absolute path with its commit, or that
+branch and commit; the workspace checkout's absolute path with its commit, or that
 it is not loaded; the tools wired; and the expected environment variables that
 are set. Each path names its repo, so the line repeats no repo name. It carries
 paths, commit ids and names only, never a value, so an agent finds the clones
@@ -164,8 +156,9 @@ configured for the local host and may depend on binaries or credentials a
 container lacks, and a server that cannot start fails again in every session.
 The hub still links `mcp.json`; no tool in a cloud session is wired to it.
 
-Workspace-scope entries do not apply in a cloud session: the platform clones
-the session's repos outside `~/<workspace_dir>`, so no workspace-root
+Workspace-scope entries do not apply in a cloud session: the platform checks
+out the session's repos side by side, not inside the workspace repo, so no
+workspace-root
 instruction file sits above them. The user-scope instruction entry carries
 `AGENTS.md`, which points the agent at the rules under `~/.config/ai/rules/`.
 
@@ -236,9 +229,17 @@ missing variable when a request depends on it. A variable added in the
 environment's settings reaches sessions started afterwards, whose check then
 passes.
 
-**CLOUD-WORKSPACE-REPO**: The workspace repo defaults to the same repo as on
-the local host (`workspace_repo` in `setup.yml`), overridden by the one-liner's
-positional argument.
+**CLOUD-WORKSPACE-REPO**: The operator attaches the workspace repo to each
+session, beside the repo worked in; the platform checks the attached repos out
+side by side in one directory, after which it runs the setup script there. The
+workspace repo is the attached checkout with `workspace.repos` at its root
+(WORKSPACE-DIR in `AGENTS.md`), whatever the repo is named; neither its name
+nor its origin is compared, so `workspace_repo` in `setup.yml` does not apply.
+The directory searched is the one `cloud.sh` starts in — or, when it starts
+inside a git checkout, as the session-start hook does, that checkout's parent.
+Only its immediate subdirectories are searched. A private repo not attached
+cannot be reached at all: the platform's proxy authenticates git only for
+attached repos (as observed on 2026-10-02).
 
 ## Invariants
 
@@ -250,8 +251,8 @@ How the cloud-session scenario keeps each invariant in `AGENTS.md`:
    decision table; re-running changes only what is missing or stale.
 3. **Anchor only upstream** — it depends on the git host and the hosting
    platform, neither of which it configures.
-4. **No fixed home** — `SETUP_DIR` and `WORKSPACE_DIR` apply as on the local
-   host.
+4. **No fixed home** — `SETUP_DIR` applies as on the local host, and the
+   workspace is found wherever the platform checks it out.
 5. **Public mechanism, private content** — `cloud.sh` and the one-liner are
    mechanism; the workspace repo and the values of the identity and credential
    variables stay private.
