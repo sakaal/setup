@@ -137,9 +137,10 @@ hosted AI agent's container whose platform runs an operator-supplied setup
 script. Its field holds a pinned one-liner that fetches `cloud.sh`, which
 clones setup into `$SETUP_DIR` and re-runs from there — never from the working
 directory, which in a cloud session may be the agent's own checkout of this
-repo. `cloud.sh` delivers only the AI-assistant configuration: it clones the
-workspace repo over HTTPS (the platform authenticates it when the repo is
-attached to the session), runs `ai-sync --scenario cloud`, and names every
+repo. `cloud.sh` delivers only the AI-assistant configuration: it finds the
+workspace repo among the repos attached to the session — the checkout with
+`workspace.repos` at its root, never cloned — runs `ai-sync --scenario cloud`
+with the hub linked to that checkout, and names every
 expected environment variable the environment lacks — the four
 `GIT_AUTHOR_*`/`GIT_COMMITTER_*` identity variables plus those the workspace
 repo names in `.env.example` — reading presence only. It consumes no secrets,

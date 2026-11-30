@@ -2,21 +2,24 @@
 # cloud.sh — set up a cloud session: a hosted AI agent's container whose
 # platform runs an operator-supplied setup script (the cloud-session scenario,
 # docs/designs/cloud-sessions.md). It delivers the operator's AI-assistant
-# configuration only — the workspace repo, the ~/.config/ai hub, and wiring for
-# the enrolled tools present — and names the expected environment variables the
-# environment lacks. It consumes no secrets, installs nothing, and always exits
+# configuration only — the ~/.config/ai hub, linked to the workspace repo
+# attached to the session, and wiring for the enrolled tools present — and names
+# the expected environment variables the environment lacks. It consumes no secrets, installs nothing, and always exits
 # 0, so a problem is reported without blocking the session.
 #
 # The platform's setup-script field holds the pinned one-liner:
-#   SETUP_REF=vX.Y.Z /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/sakaal/setup/vX.Y.Z/cloud.sh)" [cloud <workspace-repo>]
+#   SETUP_REF=vX.Y.Z /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/sakaal/setup/vX.Y.Z/cloud.sh)"
 # It clones setup into $SETUP_DIR (default ~/setup) and re-runs from there.
 # The wiring registers "<clone>/cloud.sh --session-start" as the owning tool's
 # session-start hook; that run refreshes the same state and returns, as JSON, a
 # "loaded: …" summary line and its warnings and errors, for the operator and the
 # agent's context.
 #
-# Environment: SETUP_DIR, SETUP_REF (default master), WORKSPACE_DIR (the
-# workspace repo's directory under $HOME; default its basename).
+# The workspace repo is not cloned: the operator attaches it to the session,
+# and the platform checks it out beside the session's other repos (see "The
+# workspace repo" below).
+#
+# Environment: SETUP_DIR, SETUP_REF (default master).
 set -uo pipefail
 
 export GIT_TERMINAL_PROMPT=0
@@ -28,10 +31,9 @@ if [[ "${1:-}" == "--session-start" ]]; then
   SESSION_START=true
   shift
 fi
-WORKSPACE_ARG="${1:-}"
+IGNORED_ARG="${1:-}"
 ARGS=()
 $SESSION_START && ARGS+=(--session-start)
-[[ -n "$WORKSPACE_ARG" ]] && ARGS+=("$WORKSPACE_ARG")
 
 # ── Reporting: every line is kept for the session-start JSON ────────────────
 LINES=()
@@ -205,48 +207,33 @@ if $SESSION_START && [[ -z "${CLOUD_SH_REEXEC:-}" ]]; then
 fi
 
 # ── The workspace repo ───────────────────────────────────────────────────────
-# normalize URL — host/owner/repo, transport-agnostic (as stage 06 compares).
-normalize() {
-  local u="$1"
-  u="${u#*://}"
-  [[ "$u" == *@* && "${u%%@*}" != */* ]] && u="${u#*@}"
-  [[ "$u" != */*:* && "$u" == *:* ]] && u="${u/:/\/}"
-  u="${u%/}"
-  printf '%s' "${u%.git}"
-}
+# The operator attaches the workspace repo to the session and the platform
+# checks it out beside the session's other repos; it is never cloned here, so
+# the session holds one copy. The workspace is the attached repo with
+# workspace.repos at its root, whatever its name. The setup script starts in
+# the directory that holds the checkouts; the session-start hook starts inside
+# a checkout, whose parent is that directory.
+[[ -n "$IGNORED_ARG" ]] && warn "argument '$IGNORED_ARG' ignored: the workspace is the attached repo with workspace.repos at its root"
 
-default_repo="$(sed -n 's/^[[:space:]]*workspace_repo:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$SCRIPT_DIR/setup.yml" | head -1)"
-repo="${WORKSPACE_ARG:-$default_repo}"
-norm="$(normalize "$repo")"
-https_url="https://$norm.git"
-ws_name="${WORKSPACE_DIR:-${norm##*/}}"
-if [[ -z "$norm" || -z "$ws_name" || "$ws_name" == */* || "$ws_name" == .* ]]; then
-  err "workspace repo '$repo' (WORKSPACE_DIR '${WORKSPACE_DIR:-}') gives no usable directory name"
-  finish
+repos_dir="$PWD"
+if top="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)"; then
+  repos_dir="$(dirname "$top")"
 fi
-ws="$HOME/$ws_name"
+found=()
+for d in "$repos_dir"/*/; do
+  d="${d%/}"
+  [[ -f "$d/workspace.repos" && -e "$d/.git" ]] && found+=("$d")
+done
 
-# ws_ok: only a clone of the workspace repo is wired from.
-if [[ ! -e "$ws" ]]; then
-  out="$(net git clone --quiet "$https_url" "$ws" 2>&1)"
-  status=$?
-  if ((status == 0)); then
-    info "cloned $https_url into $ws"
-    ws_ok=true
-  else
-    err "could not clone $https_url: $(git_error "$out" "$status"); the shared AI instructions are not loaded"
-  fi
-elif [[ -d "$ws/.git" && "$(normalize "$(git -C "$ws" remote get-url origin 2>/dev/null)")" == "$norm" ]]; then
-  maybe_ff "$ws"
-  ws_ok=true
-else
-  err "$ws exists but is not a clone of $https_url; left as is"
-fi
+# ws_ok: only the one attached workspace repo is wired from.
+case ${#found[@]} in
+  0) err "no repo in $repos_dir has workspace.repos at its root; attach the workspace repo to the session; the shared AI instructions are not loaded" ;;
+  1) ws="${found[0]}"; ws_ok=true ;;
+  *) err "several repos in $repos_dir have workspace.repos at their root ($(printf '%s, ' "${found[@]##*/}" | sed 's/, $//')); attach only one; the shared AI instructions are not loaded" ;;
+esac
 
 # ── Wiring: the shared engine, cloud scenario ────────────────────────────────
 hook_cmd="$(printf '%q' "$SCRIPT_DIR/cloud.sh") --session-start"
-[[ -n "$WORKSPACE_ARG" ]] && hook_cmd+=" $(printf '%q' "$WORKSPACE_ARG")"
-[[ -n "${WORKSPACE_DIR:-}" ]] && hook_cmd="WORKSPACE_DIR=$(printf '%q' "$WORKSPACE_DIR") $hook_cmd"
 
 # Runs even without the workspace, so the session-start hook is registered and
 # the next session start retries what failed here.
