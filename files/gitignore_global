@@ -20,3 +20,7 @@ ehthumbs.db
 
 # Claude Code per-checkout local settings: permissions granted on this machine
 **/.claude/settings.local.json
+
+# Playwright MCP server output: console logs and snapshots, in whatever
+# directory the server runs from
+.playwright-mcp/
