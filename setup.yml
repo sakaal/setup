@@ -79,6 +79,10 @@
       ansible.builtin.import_tasks: tasks/08-shell-env.yml
       tags: [shell-env]
 
+    - name: Install pnpm
+      ansible.builtin.import_tasks: tasks/08-pnpm.yml
+      tags: [pnpm]
+
     - name: Install AI assistants
       ansible.builtin.import_tasks: tasks/09-ai-tools.yml
       tags: [ai]
