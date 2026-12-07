@@ -66,4 +66,23 @@
   loop:
     - .zshenv
     - .bashrc
+
+# pnpm (08-pnpm.yml) installs a flat node_modules, as npm does, so code that
+# imports a package it never declared still runs. pnpm 12 reads node-linker
+# from the environment or a project's pnpm-workspace.yaml, not its global
+# config, and a project file would change the repositories. An operator-set
+# value is kept.
+- name: Give pnpm the flat node_modules layout (zsh and bash startup files)
+  ansible.builtin.blockinfile:
+    path: "{{ home_dir }}/{{ item }}"
+    create: true
+    mode: "0644"
+    marker: "# {mark} ANSIBLE MANAGED — pnpm node_modules layout"
+    block: |
+      # pnpm installs a flat node_modules, as npm does
+      : "${pnpm_config_node_linker:=hoisted}"
+      export pnpm_config_node_linker
+  loop:
+    - .zshenv
+    - .bashrc
 ...
