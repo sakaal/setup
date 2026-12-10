@@ -150,6 +150,19 @@ detect_linux_distro_family() {
   )
 }
 
+# detect_el_major — the major version of an Enterprise Linux (RHEL, AlmaLinux,
+# Rocky, CentOS Stream, Oracle Linux …), the RHEL-family members that need EPEL
+# for extra packages. Prints nothing on Fedora or any other distro.
+# Keys on PLATFORM_ID (platform:elN), which every EL 8+ rebuild sets — Oracle
+# Linux included — and Fedora (platform:fN) and Amazon Linux (platform:al2023)
+# don't.
+detect_el_major() {
+  local platform
+  platform="$(. /etc/os-release 2>/dev/null && echo "${PLATFORM_ID:-}")"
+  [[ "$platform" =~ ^platform:el([0-9]+)$ ]] && echo "${BASH_REMATCH[1]}"
+  return 0
+}
+
 ensure_build_tools() {
   case "$(uname -s)" in
     Darwin)
@@ -368,9 +381,31 @@ linux_pkg_install() {
   esac
 }
 
-# ensure_pipx — install pipx via the platform package manager. Falls back to a
-# user-level pip install on Linux distros that don't package it (pipx lives
-# only in EPEL on some RHEL-family releases).
+# ensure_epel MAJOR — enable EPEL on Enterprise Linux MAJOR, where some tools
+# (pipx) are packaged only there. Alma/Rocky/CentOS ship epel-release in their
+# own extras repo and Oracle Linux ships oracle-epel-release-elN; RHEL proper
+# gets it from the Fedora project's release RPM.
+ensure_epel() {
+  local major="$1"
+  if rpm -q epel-release >/dev/null 2>&1 \
+     || rpm -q "oracle-epel-release-el${major}" >/dev/null 2>&1; then
+    ok "EPEL present"
+    return 0
+  fi
+  info "Enabling EPEL $major (pipx is packaged there on Enterprise Linux)..."
+  if run sudo dnf install -y epel-release \
+     || run sudo dnf install -y "oracle-epel-release-el${major}" \
+     || run sudo dnf install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${major}.noarch.rpm"; then
+    ok "EPEL enabled"
+  else
+    warn "could not enable EPEL (continuing; pipx falls back to pip)"
+  fi
+}
+
+# ensure_pipx — install pipx via the platform package manager (from EPEL on
+# Enterprise Linux). Falls back to a user-level pip install — installing the
+# distro's pip first, which minimal and Enterprise Linux installs omit — when
+# the distro route fails.
 ensure_pipx() {
   if runnable pipx; then
     ok "pipx present"
@@ -384,8 +419,15 @@ ensure_pipx() {
         arch) linux_pkg_install python-pipx ;;
         *)    linux_pkg_install pipx ;;
       esac
+      hash -r 2>/dev/null || true
       if ! runnable pipx; then
         warn "pipx not available from the distro; installing at user level via pip"
+        if ! python3 -m pip --version >/dev/null 2>&1; then
+          case "$LINUX_FAMILY" in
+            arch) linux_pkg_install python-pip ;;
+            *)    linux_pkg_install python3-pip ;;
+          esac
+        fi
         run python3 -m pip install --user pipx \
           || run python3 -m pip install --user --break-system-packages pipx \
           || fail "could not install pipx"
@@ -519,6 +561,12 @@ case "$PLATFORM" in
     [[ "$LINUX_FAMILY" == unknown ]] \
       && fail "Unrecognized Linux distro. Supported families: Fedora/RHEL (dnf), Debian (apt), Arch (pacman)."
     ok "Linux family: $LINUX_FAMILY"
+    # Enterprise Linux (RHEL-family but not Fedora) needs EPEL for pipx.
+    EL_MAJOR="$(detect_el_major)"
+    if [[ "$LINUX_FAMILY" == rhel && -n "$EL_MAJOR" ]]; then
+      ok "Enterprise Linux $EL_MAJOR"
+      ensure_epel "$EL_MAJOR"
+    fi
     # Base packages the later stages shell out to: the pass-cli installer
     # needs curl+jq; the playbook uses python3, git, and OpenSSH client tools.
     info "Ensuring base packages..."
