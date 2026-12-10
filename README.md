@@ -138,7 +138,9 @@ find) its own clone, and is ignored when you run from a working copy.
    - **macOS**: Homebrew, then `git`, `gh`, `pass-cli`, and `pipx` via brew.
    - **Linux** (Fedora-family / dnf primary; apt and pacman also handled):
      `git`, `gh`, `pipx`, and base packages via the distro manager, and
-     `pass-cli` via Proton's official installer into `~/.local/bin`.
+     `pass-cli` via Proton's official installer into `~/.local/bin`. On
+     Enterprise Linux (RHEL, AlmaLinux, Rocky) it first enables EPEL for the
+     detected major version, since `pipx` is packaged only there.
    - **Both**: Ansible is installed via `pipx` (`--include-deps`), so it
      always ships the `community.general` collection the playbook needs.
 3. Logs in to Proton Pass via `pass-cli login` (interactive, one-time).

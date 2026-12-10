@@ -255,8 +255,10 @@ Install side by side, never touching the system interpreter: Homebrew on macOS;
 the distro-native manager (dnf/apt/pacman) plus user-isolated `pipx` on Linux.
 Ansible is a pipx app on both platforms (never system-Python site-packages), and
 `pass-cli` on Linux lands in `~/.local/bin` via Proton's installer. Adding a
-vendor repo where a tool has no base-repo package (GitHub CLI on Fedora-family)
-is acceptable and best-effort.
+vendor repo where a tool has no base-repo package (GitHub CLI on Fedora-family;
+EPEL for pipx on Enterprise Linux — RHEL, AlmaLinux, Rocky) is acceptable and
+best-effort; the pipx fallback is a user-level pip install, after installing
+the distro's own pip if absent.
 
 ## Safety stance (realizes 2)
 
