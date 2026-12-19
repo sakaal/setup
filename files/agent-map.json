@@ -63,7 +63,9 @@
     "gemini-cli": "~/.gemini",
     "cursor": "~/.cursor",
     "github-copilot": "~/.copilot",
-    "kimi-code": "~/.kimi-code"
+    "kimi-code": "~/.kimi-code",
+    "mistral-vibe": "~/.vibe",
+    "_note": "mistral-vibe honours VIBE_HOME to relocate ~/.vibe; detect checks the default path."
   },
 
   "entries": {
@@ -95,6 +97,12 @@
       {"tool": "kimi-code", "scope": "user", "class": "instructions", "path": "~/.agents/AGENTS.md", "sync": "link", "source": "AGENTS.md", "note": "The generic cross-tool global path, read natively by Kimi Code (which merges it with $KIMI_CODE_HOME/AGENTS.md and project files) and the convention other agents are adopting. Linked via the hub, so the content's real home stays the workspace repo's ai/."},
       {"tool": "kimi-code", "scope": "user", "class": "instructions", "path": "~/.kimi-code/AGENTS.md", "sync": "ignore", "note": "Kimi-specific global, injected in addition to ~/.agents/AGENTS.md — deliberately not linked: both globals are merged into the prompt, so the shared content would land twice. Reserved for genuinely Kimi-only guidance, should any arise."},
 
+      {"tool": "mistral-vibe", "scope": "user", "class": "instructions", "path": "~/.vibe/AGENTS.md", "sync": "link", "source": "AGENTS.md", "note": "Vibe discovers AGENTS.md files from the project root upward; a user-level AGENTS.md under VIBE_HOME (default ~/.vibe) is the conventional global location."},
+      {"tool": "mistral-vibe", "scope": "user", "class": "mcp", "path": "~/.vibe/config.toml", "sync": "ignore", "note": "Vibe configures servers as an array of tables [[mcp_servers]] with name/transport fields; the mcp-toml emitter writes Codex-style named tables [mcp_servers.<name>], which would produce invalid TOML alongside existing [[mcp_servers]] entries. Needs a dedicated [[mcp_servers]] emitter."},
+      {"tool": "mistral-vibe", "scope": "user", "class": "skills", "path": "~/.vibe/skills", "sync": "link", "source": "skills"},
+      {"tool": "mistral-vibe", "scope": "user", "class": "commands", "path": "~/.vibe/prompts", "sync": "ignore", "note": "Vibe's prompts/ are system prompts selected by system_prompt_id, not slash commands; the hub commands do not map onto them."},
+      {"tool": "mistral-vibe", "scope": "user", "class": "agents", "path": "~/.vibe/agents", "sync": "ignore", "note": "Vibe reads agent profiles as <name>.toml; the hub agents/ are Markdown. Format mismatch — needs a wrap emitter to translate."},
+
       {"tool": "claude-code", "scope": "workspace", "class": "instructions", "path": "CLAUDE.md", "sync": "import", "source": "AGENTS.md"},
       {"tool": "claude-code", "scope": "workspace", "class": "mcp", "path": ".mcp.json", "sync": "generate", "source": "mcp.json", "format": "mcp-json", "key": "mcpServers", "scenarios": ["local"]},
       {"tool": "claude-code", "scope": "workspace", "class": "commands", "path": ".claude/commands", "sync": "link", "source": "commands"},
@@ -117,7 +125,9 @@
       {"tool": "github-copilot", "scope": "workspace", "class": "agents", "path": ".github/chatmodes", "sync": "link", "source": "agents", "note": "Custom chat modes (*.chatmode.md) — Copilot's agent equivalent."},
       {"tool": "github-copilot", "scope": "workspace", "class": "rules", "path": ".github/instructions", "sync": "ignore", "note": "Rules are the topical partition of the always-on instruction set (see hub._note), not a glob-scoped feature; they reach Copilot with AGENTS.md through the instructions channel. Copilot's instructions directory with applyTo:'**' is an optional native target — emitter not built."},
 
-      {"tool": "kimi-code", "scope": "workspace", "class": "instructions", "path": "AGENTS.md", "sync": "link", "source": "AGENTS.md", "note": "Read natively; the standard filename. Kimi merges project AGENTS.md files with the user-scope globals."}
+      {"tool": "kimi-code", "scope": "workspace", "class": "instructions", "path": "AGENTS.md", "sync": "link", "source": "AGENTS.md", "note": "Read natively; the standard filename. Kimi merges project AGENTS.md files with the user-scope globals."},
+
+      {"tool": "mistral-vibe", "scope": "workspace", "class": "instructions", "path": "AGENTS.md", "sync": "link", "source": "AGENTS.md", "note": "Read natively from the project root; Vibe walks up the tree loading every AGENTS.md through the trust chain."}
     ],
 
     "harvest": [
@@ -131,7 +141,10 @@
 
       {"tool": "kimi-code", "scope": "user:path", "class": "transcripts", "refinement": "raw", "path": "~/.kimi-code/sessions/{slug}", "note": "Per-working-directory session dirs ({slug} is Kimi's workDirKey): state.json plus agents/*/wire.jsonl event streams — prompts, tool calls, request traces. Richest harvest source; mine and distil, never push."},
       {"tool": "kimi-code", "scope": "user", "class": "transcripts", "refinement": "meta", "path": "~/.kimi-code/session_index.jsonl", "note": "Session index (ids, titles) — bookkeeping ABOUT the sessions, not the knowledge; the sessions it lists are harvested individually."},
-      {"tool": "kimi-code", "scope": "user", "class": "history", "refinement": "raw", "path": "~/.kimi-code/user-history", "note": "Input/prompt history; operator-typed, raw upstream of any memory. Mine and distil, never push."}
+      {"tool": "kimi-code", "scope": "user", "class": "history", "refinement": "raw", "path": "~/.kimi-code/user-history", "note": "Input/prompt history; operator-typed, raw upstream of any memory. Mine and distil, never push."},
+
+      {"tool": "mistral-vibe", "scope": "user", "class": "transcripts", "refinement": "raw", "path": "~/.vibe/logs/session/", "note": "Session logs under VIBE_HOME/logs/session/ ([session_logging].save_dir, default ~/.vibe/logs/session); richest harvest source. Mine and distil, never push."},
+      {"tool": "mistral-vibe", "scope": "user", "class": "history", "refinement": "raw", "path": "~/.vibe/vibehistory", "note": "CLI input history under VIBE_HOME; operator-typed, raw upstream of any memory. Mine and distil, never push."}
     ],
 
     "non-reusable": [
@@ -143,7 +156,9 @@
       {"tool": "github-copilot", "scope": "user", "class": "other", "path": "~/.copilot/**", "note": "Tool-managed state: config.json, installed plugins, session-state/ scratch (checkpoints, pulled-in files, research), the -wal/-shm sidecars, logs, ide integration, and auth — everything under ~/.copilot except the mcp-config.json and skills carved out in distribute and the session-store.db carved out in harvest."},
       {"tool": "kimi-code", "scope": "user", "class": "credentials", "path": "~/.kimi-code/credentials", "note": "Secret — never sync or share."},
       {"tool": "kimi-code", "scope": "user", "class": "credentials", "path": "~/.kimi-code/oauth", "note": "Secret (OAuth device flow) — never sync or share."},
-      {"tool": "kimi-code", "scope": "user", "class": "other", "path": "~/.kimi-code/**", "note": "Tool-managed state: config.toml (settings, providers, MCP servers — a generate emitter for the hub mcp.json is not built), tui.toml, device_id, bin/, logs/, telemetry/, updates/, workspaces.json, migration bookkeeping — everything under ~/.kimi-code except the AGENTS.md paths named in distribute and the sessions/, session_index.jsonl, and user-history/ carved out in harvest."}
+      {"tool": "kimi-code", "scope": "user", "class": "other", "path": "~/.kimi-code/**", "note": "Tool-managed state: config.toml (settings, providers, MCP servers — a generate emitter for the hub mcp.json is not built), tui.toml, device_id, bin/, logs/, telemetry/, updates/, workspaces.json, migration bookkeeping — everything under ~/.kimi-code except the AGENTS.md paths named in distribute and the sessions/, session_index.jsonl, and user-history/ carved out in harvest."},
+      {"tool": "mistral-vibe", "scope": "user", "class": "credentials", "path": "~/.vibe/.env", "note": "API keys and secrets — never sync or share."},
+      {"tool": "mistral-vibe", "scope": "user", "class": "other", "path": "~/.vibe/**", "note": "Tool-managed state: config.toml (settings, providers, models), hooks.toml, trusted_folders.toml, plugins/, mcp OAuth tokens — everything under VIBE_HOME (default ~/.vibe) except the AGENTS.md and skills/ paths named in distribute, the .env credential, and the session logs and history carved out in harvest."}
     ]
   }
 }
