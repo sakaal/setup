@@ -158,7 +158,10 @@
       {"tool": "kimi-code", "scope": "user", "class": "credentials", "path": "~/.kimi-code/oauth", "note": "Secret (OAuth device flow) — never sync or share."},
       {"tool": "kimi-code", "scope": "user", "class": "other", "path": "~/.kimi-code/**", "note": "Tool-managed state: config.toml (settings, providers, MCP servers — a generate emitter for the hub mcp.json is not built), tui.toml, device_id, bin/, logs/, telemetry/, updates/, workspaces.json, migration bookkeeping — everything under ~/.kimi-code except the AGENTS.md paths named in distribute and the sessions/, session_index.jsonl, and user-history/ carved out in harvest."},
       {"tool": "mistral-vibe", "scope": "user", "class": "credentials", "path": "~/.vibe/.env", "note": "API keys and secrets — never sync or share."},
-      {"tool": "mistral-vibe", "scope": "user", "class": "other", "path": "~/.vibe/**", "note": "Tool-managed state: config.toml (settings, providers, models), hooks.toml, trusted_folders.toml, plugins/, mcp OAuth tokens — everything under VIBE_HOME (default ~/.vibe) except the AGENTS.md and skills/ paths named in distribute, the .env credential, and the session logs and history carved out in harvest."}
+      {"tool": "mistral-vibe", "scope": "user", "class": "credentials", "path": "~/.vibe/mcp_oauth_tokens.json", "note": "Secret (MCP server OAuth tokens; Vibe's local token store, used when no OS keyring holds them; vibe/core/paths/_vibe_home.py) — never sync or share."},
+      {"tool": "mistral-vibe", "scope": "user", "class": "credentials", "path": "~/.vibe/oidc_tokens.json", "note": "Secret (Mistral sign-in OIDC tokens) — never sync or share."},
+      {"tool": "mistral-vibe", "scope": "user", "class": "credentials", "path": "~/.vibe/oidc_tokens.sealed.json", "note": "Secret (sealed Mistral sign-in OIDC tokens) — never sync or share."},
+      {"tool": "mistral-vibe", "scope": "user", "class": "other", "path": "~/.vibe/**", "note": "Tool-managed state: config.toml settings (providers, models — its MCP servers are the distribute entry), hooks.toml, trusted_folders.toml, auth_mechanism.json, caches, logs/vibe.log, plugin-data/, worktrees/, scratch/ — everything under VIBE_HOME (default ~/.vibe) except the paths named in distribute, the credential files flagged above, and the session logs and history carved out in harvest."}
     ]
   }
 }

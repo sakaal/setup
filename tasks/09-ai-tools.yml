@@ -22,7 +22,7 @@
   ansible.builtin.import_tasks: 09-ai-tool-copilot-cli.yml
   tags: [ai-tools]
 
-- name: Import Mistral Vibe CLI install
+- name: Install Mistral Vibe CLI
   ansible.builtin.import_tasks: 09-ai-tool-mistral-vibe.yml
   tags: [ai-tools]
 ...
