@@ -77,6 +77,9 @@ add("remote", b"", "-Users-you-projects-alpha", refinement="derived",
 # 12. hash mismatch -> excluded (R2)
 add("tamper.md", "real content\n", "-Users-you-projects-alpha",
     sha="0" * 64)
+# a memory citing a hub rule ID (and a longer lookalike that must not match)
+add("cites.md", "---\nname: c\ndescription: d\nmetadata:\n  type: feedback\n---\n\nAs TEST-ONE says, keep it; TEST-ONEX is another thing.\n",
+    "-Users-you-projects-alpha")
 # a raw resource -> must be ignored by prepare (derived-only)
 add("raw.jsonl", "{}\n", "-Users-you-projects-alpha", cls="transcripts",
     refinement="raw")
@@ -196,7 +199,13 @@ PY
 # ── Worktree flow: prepare (git workspace) → gate → apply / discard ─────────
 WS="$FIXTURE/ws"
 git init -q -b main "$WS"; git -C "$WS" config user.email t@t; git -C "$WS" config user.name t
-mkdir -p "$WS/ai/rules"; printf '# AGENTS\n\nconstitution.\n' > "$WS/ai/AGENTS.md"
+mkdir -p "$WS/ai/rules"
+# A hub with an SPDX header naming a denylisted holder, and two rule IDs.
+HDR='Pre-existing personal work; licensed, not assigned.\nSPDX-FileCopyrightText: 2026 Acmecorp Holder\nSPDX-License-Identifier: CC-BY-4.0\n'
+printf "# AGENTS\n\n${HDR}\nconstitution.\n\n**TEST-ONE**: Keep the first rule. It has a second sentence.\n\n**TEST-TWO**: Keep the second rule.\n" > "$WS/ai/AGENTS.md"
+# A rules file with an invalid UTF-8 byte (read with replacement, never a
+# crash) and a ~~~-fenced example declaration (not a rule ID).
+printf 'Text \xff here.\n\n~~~\n**FENCED-ID**: an example, not a rule.\n~~~\n' > "$WS/ai/rules/examples.md"
 git -C "$WS" add -A && git -C "$WS" commit -qm init
 
 RUN2="$FIXTURE/run2"
@@ -225,6 +234,54 @@ mkdir -p "$WT/ai/rules"; ln -s /etc/passwd "$WT/ai/rules/evil.md"; chk "symlink"
 printf '\n++ decoration\ntoken: "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"\n' >> "$WT/ai/AGENTS.md"; chk "plusplus-secret" 1; reset_wt
 # a Unicode line separator (U+2028) must not orphan the secret after it
 printf '\nnote: \xe2\x80\xa8token = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"\n' >> "$WT/ai/AGENTS.md"; chk "u2028-secret" 1; reset_wt
+# ── rule IDs (§7 req 13) ──
+python3 - "$RUN2" <<'PY' || FAILED=1
+import json, sys
+d = json.load(open(sys.argv[1] + "/rule-ids.json"))
+got = {r["id"]: r for r in d["rule_ids"]}
+if set(got) != {"TEST-ONE", "TEST-TWO"} or not d.get("base"):
+    print("✗ rule-ids.json: want TEST-ONE, TEST-TWO and a base; got", sorted(got)); sys.exit(1)
+if got["TEST-ONE"]["statement"] != "Keep the first rule." or got["TEST-ONE"]["file"] != "ai/AGENTS.md":
+    print("✗ rule-ids.json: wrong statement/file for TEST-ONE:", got["TEST-ONE"]); sys.exit(1)
+PY
+python3 - "$RUN2" <<'PY' || FAILED=1
+import json, sys
+items = json.load(open(sys.argv[1] + "/items.json"))["items"]
+cited = [it for it in items if "TEST-ONE says" in it["text"]]
+if not cited or cited[0]["rule_ids_cited"] != ["TEST-ONE"]:
+    print("✗ items.json: the citing item should cite exactly TEST-ONE:", cited and cited[0]["rule_ids_cited"]); sys.exit(1)
+if any(it["rule_ids_cited"] for it in items if it is not cited[0]):
+    print("✗ items.json: an item that names no rule ID was tagged with one"); sys.exit(1)
+PY
+grep -q '^- hub rule IDs: 2$' "$RUN2/report.md" || { echo "✗ report.md lacks the rule-ID count"; FAILED=1; }
+edit() { python3 -c 'import sys;p,o,n=sys.argv[1:];s=open(p).read();assert o in s,o;open(p,"w").write(s.replace(o,n))' "$@"; }
+gate_err() { AI_WORKSPACE_DIR="$WS" python3 "$DISTILL" gate "$RUN2" 2>&1 >/dev/null; }
+# a rule ID removed -> reject (distill only proposes retirement)
+edit "$WT/ai/AGENTS.md" '**TEST-TWO**: Keep the second rule.' 'Keep the second rule.'; chk "rule-id-removed" 1; reset_wt
+# a rule ID renamed -> reject
+edit "$WT/ai/AGENTS.md" '**TEST-ONE**:' '**TEST-UNO**:'; chk "rule-id-renamed" 1; reset_wt
+# a rule ID declared twice -> reject
+mkdir -p "$WT/ai/rules"; printf '**TEST-ONE**: A second rule under the same ID.\n' > "$WT/ai/rules/process.md"; chk "rule-id-duplicate" 1; reset_wt
+# a rule refined in place, keeping its ID -> clean
+edit "$WT/ai/AGENTS.md" 'Keep the second rule.' 'Keep the second rule, refined.'; chk "rule-id-refined" 0; reset_wt
+# a rule moved to a rules file under the same ID -> clean
+edit "$WT/ai/AGENTS.md" '**TEST-TWO**: Keep the second rule.' ''
+mkdir -p "$WT/ai/rules"; printf '**TEST-TWO**: Keep the second rule.\n' > "$WT/ai/rules/process.md"; chk "rule-id-moved" 0; reset_wt
+# a new rule under a new ID -> clean, and not listed for review
+printf '\n**TEST-THREE**: Prefer small, reviewable changes.\n' >> "$WT/ai/AGENTS.md"
+out=$(gate_err); [ $? -eq 0 ] || { echo "✗ gate[rule-id-new]: want 0"; FAILED=1; }
+case "$out" in *"without a rule ID"*) echo "✗ gate[rule-id-new]: a declared rule was listed as unlabelled"; FAILED=1 ;; esac
+reset_wt
+# an added prose paragraph without a rule ID -> clean, but listed for review
+printf '\nPrefer small, reviewable changes.\n' >> "$WT/ai/AGENTS.md"
+out=$(gate_err); [ $? -eq 0 ] || { echo "✗ gate[unlabelled]: want 0"; FAILED=1; }
+case "$out" in *"without a rule ID: ai/AGENTS.md:"*) ;; *) echo "✗ gate[unlabelled]: not listed for review: $out"; FAILED=1 ;; esac
+reset_wt
+# a new rules file carrying the hub's own SPDX header -> clean (not a leak)
+mkdir -p "$WT/ai/rules"; printf "# Process\n\n${HDR}\n**TEST-FOUR**: Prefer small, reviewable changes.\n" > "$WT/ai/rules/process.md"; chk "spdx-header" 0; reset_wt
+# the holder's name in a header line that differs from the base's -> reject
+mkdir -p "$WT/ai/rules"; printf 'SPDX-FileCopyrightText: 2027 Acmecorp Holder\n' > "$WT/ai/rules/process.md"; chk "spdx-altered" 1; reset_wt
+
 # clean prose (a new rules file the session creates) -> gate clean
 mkdir -p "$WT/ai/rules"; printf '## Distilled\n- Prefer small, reviewable changes.\n' > "$WT/ai/rules/process.md"; chk "clean" 0
 
@@ -259,5 +316,5 @@ AI_WORKSPACE_DIR="$WS" python3 "$DISTILL" discard "$RUN3" >/dev/null 2>&1
 [ -d "$WT3" ] && { echo "✗ worktree not removed after discard"; FAILED=1; }
 
 [ "$FAILED" -eq 0 ] || exit 1
-echo "→ worktree flow ok: gate rejects secret/exec/non-ai/identifier; clean applies+cleans up; discard cleans up"
+echo "→ worktree flow ok: gate rejects secret/exec/non-ai/identifier and removed/renamed/duplicate rule IDs; clean applies+cleans up; discard cleans up"
 echo "→ ok: ai-distill prepare + gate + apply + discard asserted"

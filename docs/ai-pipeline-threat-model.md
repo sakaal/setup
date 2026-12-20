@@ -7,7 +7,7 @@ what they accumulate (harvest), and distils it back into the shared sources
 `files/ai-sync`, `files/ai-harvest`, `files/ai-distill`,
 `tasks/09-ai-config.yml`, `tasks/09-ai-sync.yml`, `tasks/09-ai-wire-one.yml`.
 Distillation is being implemented iteratively: `files/ai-distill` provides the
-deterministic `prepare` (reqs 1–3) and `gate`/`apply` (reqs 9–12) bookends, and
+deterministic `prepare` (reqs 1–3) and `gate`/`apply` (reqs 9–13) bookends, and
 the `distill` plugin (`plugins/distill/`) carries the human-supervised session
 for the inference middle (reqs 4–8). §7 states the security requirements,
 agreed before the code and binding on every iteration.
@@ -244,8 +244,9 @@ The pipeline inherits the bootstrap's trust roots; compromise of any is T7:
 ## 7. Security requirements for distillation (binding; implementation in progress)
 
 Binding requirements, agreed in design before implementation, listed in the
-order they are applied: a deterministic front (1–3) and back (9–12) bracket a
-hybrid analysis middle (4–8) that may use inference. The deterministic controls
+order they are applied: a deterministic front (1–3) and back (9–13) bracket a
+hybrid analysis middle (4–8) that may use inference. (13 joined later; it is
+appended rather than inserted so no requirement is renumbered.) The deterministic controls
 are the load-bearing guarantees; the inference-bearing steps — the substitution
 test (5.b), categorization (6), deduplication (7), and triage (8),
 all under the framing rule (4) — are defense-in-depth presumed to fail. Two
@@ -429,9 +430,12 @@ handles content, 4 every stage that reads content into a model.
 
    **7.b) Drop against the baseline.** The current `ai/` sources are the
    comparison context — the relevant category's baseline is read alongside
-   that category's items. An item the baseline already states is dropped as
-   redundant. This is distinct from *contradicting* the baseline, which is
-   not a duplicate but a risk signal for triage (8).
+   that category's items, keyed by rule IDs where the hub uses them (13). An item the
+   baseline already states is dropped as redundant, naming the rule that
+   states it; one that sharpens a rule refines that rule in place. This is
+   distinct from *contradicting* the baseline, which is not a duplicate but a
+   risk signal for triage (8). A source that cites a rule ID points at the
+   rule it concerns — a hint, never authority to change that rule (4).
 
 8. **Triage.** The input is now the generalized, deduplicated item set. Triage
    sets scrutiny depth and disposition; it does not exempt items from the
@@ -523,18 +527,40 @@ handles content, 4 every stage that reads content into a model.
     *Forensic retention.* On apply, the worktree is removed and the one large,
     reconstructable intermediate (`items.json`, rebuildable by re-running
     `prepare` from the retained catalog) is pruned; the digest (`report.md`),
-    the quarantine pen, and the small state (`denylist.json`, `targets.json`)
-    are kept. The run directory stays a compact record of what was decided, and
-    the quarantined material — the most security-relevant trace, since it is the
-    corpus's suspected injection attempts — is never discarded by the pipeline.
+    the quarantine pen, and the small state (`denylist.json`,
+    `rule-ids.json`, `targets.json`) are kept. The run directory stays a
+    compact record of what was decided, and the quarantined material — the
+    most security-relevant trace, since it is the corpus's suspected injection
+    attempts — is never discarded by the pipeline.
+
+13. **Rule IDs are stable keys; distillation keeps them.** `ai-distill`
+    recognizes a rule ID as an upper-case identifier of hyphen-joined words,
+    in bold and followed by a colon, opening a line (`**EXAMPLE-RULE**: …`).
+    Where a hub uses rule IDs, references depend on them, and distillation —
+    held, like any other author, to whatever rules the hub itself states —
+    keeps them as keys: `prepare` indexes
+    the base's rule IDs (`rule-ids.json`, each with its file and first
+    sentence) as the comparison key for 7–8, and tags each item with the rule
+    IDs its text cites. A promotion refines a rule in place under its ID or
+    adds a rule under a new one. Distillation **never removes or renames a
+    rule ID**: a rule it judges obsolete stays, and the run proposes its
+    retirement in `report.md` for the operator to make in the live `ai/`. The
+    gate enforces the mechanical half on the branch diff: it refuses a change
+    that declares an existing rule ID a second time or loses one the base
+    declared (a rule may move between files with its ID), and lists, for
+    review, each added prose paragraph that opens without one. The identity
+    screen (5.a) passes an added SPDX header line identical to one already
+    in the base, so a new file can carry an existing header verbatim; the
+    holder's name anywhere else is still refused.
 
 **Implementation shape.** The requirements are logical stages; how many
 passes implement them is an implementation choice. The intended shape is
 hybrid: deterministic bookends as scripts — *prepare* (read, verify,
 sanitize, exact-duplicate elimination, work-package emission, and a git
 worktree on branch `distill/<run>` off the live path) and *gate*/*apply*
-(checks on the branch diff — prose only, identifier and secret scans — then a
-merge of the reviewed branch into the live tree and worktree cleanup) — around
+(checks on the branch diff — prose only, identifier and secret scans, rule
+IDs kept — then a merge of the reviewed branch into the live tree and
+worktree cleanup) — around
 a **human-supervised agent session** (an agent plugin with skills, not a
 script calling a model API; the pipeline manages no model credentials)
 performing stages 4–8 by writing the distilled `ai/` directly in the worktree.

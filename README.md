@@ -339,6 +339,7 @@ What you will find, and what it is for:
 | `report.md` | The run digest: counts, the items the sanitizer flagged for a look (hidden/encoded content, look-alike characters), what it mechanically excluded, and — appended by the session — where each item was routed (quarantined, suggested to a repo, discarded, promoted). It is a short index, not the content; the content is the git diff. |
 | `quarantine/` | Items the session judged possible injection attempts, held here **outside every repo**. Nothing is applied from here unless you decide an item is a false alarm and ask for it. |
 | `items.json` | The sanitized input the session reasoned over. It is the one large file, and it is pruned once the run is applied (it can be rebuilt from the harvest catalog); everything else is kept as a compact record. |
+| `rule-ids.json` | The rule IDs in your hub at the run's start, each with its file and first sentence. The session compares items against them; distillation keeps every one, and only proposes retiring a rule, in `report.md`, for you to do. |
 | `denylist.json`, `targets.json` | Small state: the identifiers to redact, and the worktrees/branches this run owns. |
 
 **To review, edit, approve, and apply a run** (the `/distill:distill` session walks you

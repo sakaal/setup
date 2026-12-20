@@ -9,14 +9,17 @@
 #   ai-distill prepare [run-dir]   — reqs 1–3: read the newest catalog, select
 #       refinement:derived, re-verify each sha256 and EXCLUDE mismatches (R2),
 #       sanitize (canonicalize, opacity-unwrap, score, validate; §7 req 3),
-#       exact-deduplicate, and emit a work package. Also open a quarantine pen
-#       and create the primary worktree — a linked git worktree of the
+#       exact-deduplicate, and emit a work package, plus an index of the hub's
+#       rule IDs (req 13). Also open a quarantine pen and create the primary
+#       worktree — a linked git worktree of the
 #       workspace repo on branch distill/<run>, off the live path, where the
 #       session writes the distilled ai/ directly.
 #   ai-distill gate [run-dir] [target]   — run the deterministic checks on a
 #       target's branch diff (added lines: no secrets, no executable config,
 #       and for the hub no un-redacted identifiers; changed files must be ai/
-#       prose, or non-config for a target repo). No proposal, no REVIEW.md —
+#       prose, or non-config for a target repo; the hub's rule IDs stay
+#       unique and none disappears, and an added paragraph without one is
+#       listed for review). No proposal, no REVIEW.md —
 #       git diff is the review artifact.
 #   ai-distill apply [run-dir] [target]  — re-gate, then merge the reviewed
 #       distill/<run> branch into the repo's live branch (the live tree, which
@@ -501,6 +504,156 @@ def scan_identifiers(text, denylist):
         r"\b%s\b" % re.escape(t.lower()), low)})
 
 
+# ── Rule IDs: the hub's stable keys (§7 req 13) ────────────────────────────
+#
+# ai-distill recognizes a rule ID as an upper-case identifier of hyphen-joined
+# words, in bold and followed by a colon, opening a line (`**EXAMPLE-RULE**:
+# …`). A single bold word (`**NOTE**:`) is emphasis, not a rule ID. Where a
+# hub uses rule IDs, references depend on them, so distillation keeps them:
+# prepare indexes them as the session's comparison key, and gate refuses a
+# change that declares an ID twice or drops one. Distill never retires or
+# renames a rule ID; it proposes the retirement in report.md and the operator
+# makes it.
+
+RULE_ID_DECL = re.compile(r"^\*\*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)\*\*:[ \t]*(.*)$")
+FENCE = ("```", "~~~")
+SPDX_LINE = re.compile(r"^SPDX-[A-Za-z-]+:")
+NEW_SIDE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def parse_rule_ids(rel, text):
+    """[(rule_id, rel, line_no, statement)] for each declaration in `text`,
+    outside fenced code. The statement is the declaration's first sentence,
+    cut to 200 characters — enough to match against, not a copy of the rule."""
+    out = []
+    lines = text.split("\n")
+    in_fence = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith(FENCE):
+            in_fence = not in_fence
+            continue
+        m = None if in_fence else RULE_ID_DECL.match(line)
+        if not m:
+            continue
+        para = [m.group(2).strip()]
+        for nxt in lines[i + 1:]:
+            if not nxt.strip():
+                break
+            para.append(nxt.strip())
+        stmt = " ".join(p for p in para if p)
+        cut = re.search(r"[.!?](\s|$)", stmt)
+        if cut:
+            stmt = stmt[:cut.end()].strip()
+        out.append((m.group(1), rel, i + 1, stmt[:200]))
+    return out
+
+
+def hub_files_at(repo, rev):
+    """{rel: text} of the hub prose files (ai/AGENTS.md, ai/rules/*.md) in
+    `repo` at commit `rev`."""
+    names = git(repo, "ls-tree", "-r", "--name-only", rev, "--",
+                "ai").stdout.split("\n")
+    files = {}
+    for rel in sorted(n for n in names if HUB_FILE.match(n)):
+        # Bytes, decoded as UTF-8 with replacement (as hub_files_in reads the
+        # worktree): never the locale's codec, never strict.
+        blob = subprocess.run(["git", "-C", repo, "show", "%s:%s" % (rev, rel)],
+                              capture_output=True, check=True).stdout
+        files[rel] = blob.decode("utf-8", errors="replace")
+    return files
+
+
+def hub_files_in(root):
+    """{rel: text} of the hub prose files in a working tree. Symlinks are
+    skipped, never followed (the gate refuses them separately)."""
+    files = {}
+    for dirpath, dirs, names in os.walk(os.path.join(root, "ai")):
+        dirs.sort()
+        for name in sorted(names):
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            if HUB_FILE.match(rel) and os.path.isfile(path) \
+                    and not os.path.islink(path):
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    files[rel] = fh.read()
+    return files
+
+
+def rule_ids_of(files):
+    return [d for rel in sorted(files) for d in parse_rule_ids(rel, files[rel])]
+
+
+def rule_id_errors(before, after):
+    """Gate errors for rule IDs: a declaration added for an ID already
+    declared (unique), and an ID the base declared that is gone (stable)."""
+    def where(decls):
+        seen = {}
+        for rid, rel, ln, _ in decls:
+            seen.setdefault(rid, []).append("%s:%d" % (rel, ln))
+        return seen
+    was, now_ = where(before), where(after)
+    errors = []
+    for rid, locs in sorted(now_.items()):
+        if len(locs) > max(1, len(was.get(rid, []))):
+            errors.append("rule ID %s declared %d times (%s) — a rule ID is"
+                          " unique" % (rid, len(locs), ", ".join(locs)))
+    for rid in sorted(set(was) - set(now_)):
+        errors.append("rule ID %s removed or renamed — distill never retires"
+                      " a rule ID; leave the rule in place and propose its"
+                      " retirement in report.md" % rid)
+    return errors
+
+
+def added_line_numbers(target, rel):
+    """New-side line numbers `rel` adds vs the base. Read per file, so only
+    hunk headers (which start a line with '@@'; content lines never do) are
+    parsed."""
+    nums = set()
+    out = git(target["worktree"], "diff", "--unified=0", target["base"],
+              "--", rel).stdout
+    for line in out.split("\n"):
+        m = NEW_SIDE.match(line)
+        if m:
+            start = int(m.group(1))
+            count = int(m.group(2)) if m.group(2) is not None else 1
+            nums.update(range(start, start + count))
+    return nums
+
+
+def paragraphs_without_rule_id(rel, text, added):
+    """'rel:line: start…' for each added prose paragraph that does not open
+    with a rule ID — listed for review, not refused: headings, list items,
+    tables, quotes, code, the SPDX header and a rule's later paragraphs
+    legitimately carry none."""
+    out = []
+    lines = text.split("\n")
+    in_fence = False
+    i, n = 0, len(lines)
+    while i < n:
+        if lines[i].lstrip().startswith(FENCE):
+            in_fence = not in_fence
+            i += 1
+            continue
+        if in_fence or not lines[i].strip():
+            i += 1
+            continue
+        start = i
+        while i < n and lines[i].strip() and \
+                not lines[i].lstrip().startswith(FENCE):
+            i += 1
+        block = lines[start:i]
+        first = block[0].lstrip()
+        if not added.intersection(range(start + 1, i + 1)):
+            continue
+        if RULE_ID_DECL.match(block[0]) or any(SPDX_LINE.match(b) for b in block):
+            continue
+        if first.startswith(("#", "- ", "* ", "+ ", ">", "|", "<!--")) or \
+                re.match(r"\d+[.)]\s", first):
+            continue
+        out.append("%s:%d: %s" % (rel, start + 1, first[:60]))
+    return out
+
+
 # ── Secret scan (§7 req 11) ────────────────────────────────────────────────
 
 def gitleaks_available():
@@ -564,13 +717,14 @@ def save_targets(run_dir, targets):
     write_json(os.path.join(run_dir, "targets.json"), targets)
 
 
-def add_worktree(run_dir, branch, repo, name, hub):
-    """Create a distill/<run> worktree of `repo` under the run dir. Returns the
-    target record; records the base commit for later diffing."""
+def add_worktree(run_dir, branch, repo, name, hub, base=None):
+    """Create a distill/<run> worktree of `repo` under the run dir, branched
+    from `base` (default: HEAD, resolved now). Returns the target record;
+    records the base commit for later diffing."""
     repo = os.path.realpath(repo)
-    base = git(repo, "rev-parse", "HEAD").stdout.strip()
+    base = base or git(repo, "rev-parse", "HEAD").stdout.strip()
     wt = os.path.join(run_dir, "worktree-%s" % name)
-    git(repo, "worktree", "add", "-b", branch, wt, "HEAD")
+    git(repo, "worktree", "add", "-b", branch, wt, base)
     return {"repo": repo, "worktree": wt, "branch": branch, "base": base,
             "hub": hub}
 
@@ -683,10 +837,13 @@ def diff_fingerprint(target):
 
 
 def check_target_diff(target, denylist, use_gitleaks):
-    """Run the deterministic gates on a target's change. Returns (paths, errors)."""
+    """Run the deterministic gates on a target's change. Returns (paths,
+    errors, warnings): errors refuse the change, warnings are listed for the
+    operator's review."""
     hub = target["hub"]
     paths, added, has_binary, nonregular = worktree_change(target)
     errors = []
+    warnings = []
     for f in paths:
         if hub:
             if not HUB_FILE.match(f):
@@ -707,11 +864,26 @@ def check_target_diff(target, denylist, use_gitleaks):
     if secrets:
         errors.append("secret(s) in added lines: %s" % ", ".join(secrets))
     if hub:
-        ids = scan_identifiers(added, denylist)
+        base_files = hub_files_at(target["repo"], target["base"])
+        # A hub file may carry an SPDX header naming its copyright holder; a
+        # line identical to one already in the base (e.g. a new file copying
+        # that header) is the same header, not a leak. Any other occurrence
+        # of the name is still screened.
+        header = {ln for text in base_files.values()
+                  for ln in text.split("\n") if SPDX_LINE.match(ln)}
+        ids = scan_identifiers("\n".join(ln for ln in added.split("\n")
+                                         if ln not in header), denylist)
         if ids:
             errors.append("unredacted identifier(s) in added lines: %s"
                           % ", ".join(ids[:5]))
-    return paths, errors
+        after_files = hub_files_in(target["worktree"])
+        errors += rule_id_errors(rule_ids_of(base_files),
+                                 rule_ids_of(after_files))
+        for rel in sorted(set(paths) & set(after_files)):
+            for item in paragraphs_without_rule_id(
+                    rel, after_files[rel], added_line_numbers(target, rel)):
+                warnings.append("added paragraph without a rule ID: %s" % item)
+    return paths, errors, warnings
 
 
 # ── prepare (reqs 1–3) ─────────────────────────────────────────────────────
@@ -787,6 +959,30 @@ def prepare(run_dir=None):
     os.makedirs(run_dir, mode=0o700, exist_ok=True)
     os.chmod(run_dir, 0o700)
 
+    # The hub's rule IDs as of the run's base — the session's comparison key
+    # (§7 req 13). The worktree below branches from this same commit.
+    if is_git_repo(WORKSPACE_DIR) and has_commits(WORKSPACE_DIR):
+        hub_base = git(WORKSPACE_DIR, "rev-parse", "HEAD").stdout.strip()
+        hub_files = hub_files_at(WORKSPACE_DIR, hub_base)
+    else:
+        hub_base, hub_files = None, hub_files_in(WORKSPACE_DIR)
+    rule_ids = [{"id": rid, "file": rel, "line": ln, "statement": stmt}
+                for rid, rel, ln, stmt in rule_ids_of(hub_files)]
+    write_json(os.path.join(run_dir, "rule-ids.json"), {
+        "_note": "The hub's rule IDs at the run's base, with each rule's first"
+                 " sentence — the comparison key for deduplication and triage"
+                 " (req 13). Distill keeps every ID: it refines a rule in"
+                 " place, adds a rule under a new ID, or proposes a"
+                 " retirement in report.md; it never removes or renames one.",
+        "base": hub_base,
+        "rule_ids": rule_ids,
+    })
+    # A source that names an existing rule ID points at the rule it concerns
+    # — a hint for deduplication and triage, never authority (req 4).
+    for it in item_list:
+        it["rule_ids_cited"] = sorted({r["id"] for r in rule_ids if re.search(
+            r"(?<![A-Z0-9-])%s(?![A-Z0-9-])" % re.escape(r["id"]), it["text"])})
+
     write_json(os.path.join(run_dir, "items.json"), {
         "_note": "ai-distill work package — sanitized, exact-deduplicated"
                  " derived items for the distillation session (reqs 1–3).",
@@ -800,7 +996,7 @@ def prepare(run_dir=None):
                  " state; never committed.",
         "identifiers": denylist,
     })
-    write_report(run_dir, item_list, excluded, denylist)
+    write_report(run_dir, item_list, excluded, denylist, len(rule_ids))
 
     latest = os.path.join(os.path.dirname(os.path.abspath(run_dir)), "latest")
     tmp = latest + ".tmp"
@@ -831,7 +1027,8 @@ def prepare(run_dir=None):
         sys.exit(1)
     if no_worktree is None:
         targets["targets"]["workspace"] = add_worktree(
-            run_dir, branch, WORKSPACE_DIR, "workspace", hub=True)
+            run_dir, branch, WORKSPACE_DIR, "workspace", hub=True,
+            base=hub_base)
     save_targets(run_dir, targets)
 
     flagged = sum(1 for it in item_list if it["opacity_score"] or it["annotations"])
@@ -849,7 +1046,7 @@ def prepare(run_dir=None):
                          " the worktree flow\n" % (WORKSPACE_DIR, no_worktree))
 
 
-def write_report(run_dir, items, excluded, denylist):
+def write_report(run_dir, items, excluded, denylist, rule_id_count=0):
     """The run digest — a summary and minimalist lists, not a content dump.
     prepare writes the deterministic input side (attention flags, mechanical
     exclusions); the session appends the routing outcomes (quarantine first,
@@ -862,7 +1059,8 @@ def write_report(run_dir, items, excluded, denylist):
              "- candidate items: %d" % len(items),
              "- flagged for attention: %d" % len(flagged),
              "- excluded (mechanical): %d" % len(excluded),
-             "- identifier denylist: %d" % len(denylist), ""]
+             "- identifier denylist: %d" % len(denylist),
+             "- hub rule IDs: %d" % rule_id_count, ""]
     if flagged:
         lines += ["## Needs attention (opacity / lookalikes)", ""]
         for it in flagged:
@@ -876,8 +1074,9 @@ def write_report(run_dir, items, excluded, denylist):
             lines.append("- %s — %s" % (e["reason"], e["url"]))
         lines.append("")
     lines += ["<!-- The session appends routing outcomes below:"
-              " quarantined, suggest-to-repo, discarded, then promoted"
-              " (minimal id → target). -->", ""]
+              " quarantined, suggest-to-repo, discarded, proposed"
+              " retirements (rule ID → why, successor), then promoted"
+              " (minimal id → rule ID). -->", ""]
     path = os.path.join(run_dir, "report.md")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
@@ -918,7 +1117,9 @@ def gate(run_dir, name=None):
         if not t:
             sys.stderr.write("✗ no target %r in this run\n" % nm)
             sys.exit(1)
-        files, errors = check_target_diff(t, denylist, use_gitleaks)
+        files, errors, warnings = check_target_diff(t, denylist, use_gitleaks)
+        for w in warnings:
+            sys.stderr.write("! %s: %s\n" % (nm, w))
         if errors:
             all_ok = False
             t.pop("gated", None)      # a failing gate revokes any earlier pass
@@ -963,7 +1164,7 @@ def apply(run_dir, name=None):
             print("→ %s: nothing to apply (worktree unchanged)" % nm)
             continue
         # Re-gate: never merge un-gated content.
-        _, errors = check_target_diff(t, denylist, use_gitleaks)
+        _, errors, _ = check_target_diff(t, denylist, use_gitleaks)
         if errors:
             sys.stderr.write("✗ %s: refusing to apply — %d gate violation(s):\n"
                              % (nm, len(errors)))
