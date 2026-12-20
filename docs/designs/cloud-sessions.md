@@ -22,8 +22,8 @@ environment, the repos listed in `workspace.repos` — stays with the local host
 because the platform already provides the container's tooling and GitHub
 access, and the session's own repos are the ones the platform attaches.
 
-The two scenarios are separate deliverables, each with its own scope, audience
-and threat model:
+The two scenarios are separate deliverables; they differ in what they cover,
+who runs them, and what they must withstand:
 
 | | Local host | Cloud session |
 |---|---|---|
@@ -232,8 +232,8 @@ passes.
 **CLOUD-WORKSPACE-REPO**: The operator attaches the workspace repo to each
 session, beside the repo worked in; the platform checks the attached repos out
 side by side in one directory, after which it runs the setup script there. The
-workspace repo is the attached checkout with `workspace.repos` at its root
-(WORKSPACE-DIR in `AGENTS.md`), whatever the repo is named; neither its name
+workspace repo is the attached checkout with `workspace.repos` at its root,
+whatever the repo is named; neither its name
 nor its origin is compared, so `workspace_repo` in `setup.yml` does not apply.
 The directory searched is the one `cloud.sh` starts in — or, when it starts
 inside a git checkout, as the session-start hook does, that checkout's parent.

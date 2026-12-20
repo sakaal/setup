@@ -1,8 +1,7 @@
 ---
 # 08-pnpm.yml — install pnpm, the Node.js package manager that links every
 # checkout's dependencies from one shared store instead of copying them into
-# each, so worktrees and scratch clones cost little disk. The shared AI rule
-# DEPS-SHARED-STORE names it as the Node.js store tool.
+# each, so worktrees and scratch clones cost little disk.
 # macOS: Homebrew formula (brings Node.js along as its dependency).
 # Linux: pnpm's own release build, which bundles its runtime, unpacked under
 # ~/.local/share/pnpm and linked into ~/.local/bin; installed when absent, since
