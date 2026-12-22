@@ -290,6 +290,116 @@ def emit_mcp_toml(entry, source_path):
         changed.append("%s (+%d server(s))" % (path, len(additions)))
 
 
+# Mistral Vibe keeps MCP servers as [[mcp_servers]] array-of-tables, one entry
+# per server with a `name` key, rather than Codex's [mcp_servers.<name>]
+# tables. Translated: stdio servers (command/args/env/cwd) and http servers
+# (url, plus headers as the [mcp_servers.auth] static-auth subtable). Vibe
+# treats its "http" and "streamable-http" transports alike; a url server is
+# written as the latter. An sse server, or any other field, is reported and
+# left out rather than written without what the server needs.
+TOML_ARRAY_STDIO_FIELDS = {"type", "command", "args", "env", "cwd"}
+TOML_ARRAY_HTTP_FIELDS = {"type", "url", "headers"}
+TOML_ARRAY_FIELDS = TOML_ARRAY_STDIO_FIELDS | TOML_ARRAY_HTTP_FIELDS
+
+
+def render_toml_array_entry(name, spec):
+    """The [[mcp_servers]] entry for one server, or None when the spec can't
+    be expressed faithfully."""
+    if not isinstance(spec, dict):
+        return None
+    kind = spec.get("type")
+    if isinstance(spec.get("command"), str) and kind in (None, "stdio"):
+        if set(spec) - TOML_ARRAY_STDIO_FIELDS:
+            return None
+        lines = ["[[mcp_servers]]",
+                 "name = %s" % toml_str(name),
+                 'transport = "stdio"',
+                 "command = %s" % toml_str(spec["command"])]
+        if isinstance(spec.get("args"), list):
+            lines.append("args = [%s]" % ", ".join(toml_str(str(a))
+                                                   for a in spec["args"]))
+        if isinstance(spec.get("cwd"), str):
+            lines.append("cwd = %s" % toml_str(spec["cwd"]))
+        env = spec.get("env")
+        if isinstance(env, dict) and env:
+            lines.append("env = { %s }" % ", ".join(
+                "%s = %s" % (toml_key(k), toml_str(str(v)))
+                for k, v in env.items()))
+        return "\n".join(lines)
+    if (isinstance(spec.get("url"), str) and "command" not in spec
+            and kind in (None, "http", "streamable-http")):
+        if set(spec) - TOML_ARRAY_HTTP_FIELDS:
+            return None
+        lines = ["[[mcp_servers]]",
+                 "name = %s" % toml_str(name),
+                 'transport = "streamable-http"',
+                 "url = %s" % toml_str(spec["url"])]
+        headers = spec.get("headers")
+        if isinstance(headers, dict) and headers:
+            lines.append("[mcp_servers.auth]")
+            lines.append('type = "static"')
+            lines.append("headers = { %s }" % ", ".join(
+                "%s = %s" % (toml_str(str(k)), toml_str(str(v)))
+                for k, v in headers.items()))
+        return "\n".join(lines)
+    return None
+
+
+def emit_mcp_toml_array(entry, source_path):
+    # Text-level and add-only like emit_mcp_toml: a server is present iff an
+    # [[mcp_servers]] entry names it (a `name` key before the entry's next
+    # header). The file's other settings are never touched. TOML cannot hold
+    # the list both as blocks and as a `mcp_servers = [...]` key: Vibe saves an
+    # empty list as `mcp_servers = []`, which the blocks replace, and a list
+    # with servers in it is left alone.
+    servers = mcp_servers_from(source_path)
+    if not servers:
+        return
+    path = expand(entry["path"])
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        if not entry.get("create", True):
+            return
+        text = ""
+    except OSError as exc:
+        sys.stderr.write("! skip %s: %s\n" % (path, exc))
+        return
+    first_table = re.search(r"(?m)^[ \t]*\[", text)
+    top = text[:first_table.start()] if first_table else text
+    if re.search(r"(?m)^[ \t]*mcp_servers[ \t]*=", top):
+        kept = re.sub(r"(?m)^[ \t]*mcp_servers[ \t]*=[ \t]*\[\s*\][ \t]*(?:#.*)?(?:\n|\Z)",
+                      "", top)
+        if kept == top:
+            conflicts.append("%s: mcp_servers is an inline list, so no server can be"
+                             " added — write it as [[mcp_servers]] entries" % path)
+            return
+        text = kept + text[len(top):]
+    additions = []
+    for name, spec in servers.items():
+        present = re.compile(
+            r"(?m)^[ \t]*\[\[mcp_servers\]\][ \t]*\n(?:(?![ \t]*\[).*\n)*?"
+            r"[ \t]*name[ \t]*=[ \t]*(?:%s|%s)[ \t]*(?:#.*)?$"
+            % (re.escape(toml_str(name)), re.escape("'%s'" % name)))
+        if present.search(text):
+            insync.append("%s: %s" % (path, name))
+            continue
+        block = render_toml_array_entry(name, spec)
+        if block is None:
+            conflicts.append("%s: %s cannot be rendered as a Vibe server (a stdio"
+                             " command or an http url, with only %s) — left out"
+                             % (path, name, ", ".join(sorted(TOML_ARRAY_FIELDS))))
+        else:
+            additions.append(block)
+    if additions:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        write_atomic(path, text + ("\n" if text else "")
+                     + "\n\n".join(additions) + "\n")
+        changed.append("%s (+%d server(s))" % (path, len(additions)))
+
+
 COPILOT_MARK = "generated by ai-sync from "
 
 
@@ -462,6 +572,7 @@ EMITTERS = {
     "json-keys": emit_json_keys,
     "mcp-json": emit_mcp_json,
     "mcp-toml": emit_mcp_toml,
+    "mcp-toml-array": emit_mcp_toml_array,
     "copilot-instructions": emit_copilot_instructions,
     "claude-session-start": emit_claude_session_start,
 }

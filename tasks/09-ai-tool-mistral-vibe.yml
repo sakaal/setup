@@ -3,14 +3,19 @@
 # (curl-piped shell script) lands the binary in ~/.local/bin and the app data
 # under ~/.vibe — the user-isolated layout this repo prefers, on macOS and
 # Linux alike. The tool self-updates, so `creates:` installs it only when that
-# binary is absent. The pipe runs under bash with `set -o pipefail` so a failed
-# download fails the task instead of being masked by the installer's exit
-# status. Imported by 09-ai-tools.yml.
+# binary is absent. The installer fails when `vibe` is not on the PATH it was
+# started with, even though it has installed it, and on a fresh machine
+# nothing has put ~/.local/bin there yet, so the task does. The pipe runs
+# under bash with `set -o pipefail` so a failed download fails the task
+# instead of being masked by the installer's exit status. Imported by
+# 09-ai-tools.yml.
 
 - name: Install Mistral Vibe CLI (official installer)
   ansible.builtin.shell:
     cmd: set -o pipefail && curl -fsSL https://mistral.ai/vibe/install.sh | bash
     executable: /bin/bash
     creates: "{{ home_dir }}/.local/bin/vibe"
+  environment:
+    PATH: "{{ home_dir }}/.local/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
   tags: [ai-tools]
 ...

@@ -202,6 +202,82 @@ check "report-tools: a tool with only a conflict is not named" \
 out=$(sync --scenario local)
 check "without --report-tools there is no tools line" '! printf "%s\n" "$out" | grep -q "^tools: "' "$out"
 
+# ── Mistral Vibe (mcp-toml-array) ────────────────────────────────────────────
+reset
+mkdir -p "$home/.vibe"
+out=$(sync --scenario local); rc=$?
+check "vibe: AGENTS.md is linked into ~/.vibe" \
+  '[ "$(readlink "$home/.vibe/AGENTS.md")" = "$hub/AGENTS.md" ]' "$out"
+check "vibe: no skills link while the workspace has no skills" '[ ! -e "$home/.vibe/skills" ] && [ ! -L "$home/.vibe/skills" ]'
+
+reset
+mkdir -p "$home/.vibe" "$ws/ai/skills"
+out=$(sync --scenario local)
+check "vibe: skills are linked to the hub when the workspace provides them" \
+  '[ "$(readlink "$home/.vibe/skills")" = "$hub/skills" ]' "$out"
+
+reset
+mkdir -p "$home/.vibe"
+printf 'active_model = "devstral"\n\n[tools.bash]\npermission = "ask"\n' > "$home/.vibe/config.toml"
+printf '{"mcpServers": {"demo": {"command": "demo-mcp", "args": ["-x", "a b"], "env": {"K": "v"}, "cwd": "/srv/x"}, "web": {"url": "https://example.test/mcp", "headers": {"X-API-Key": "k"}}, "old": {"type": "sse", "url": "https://example.test/sse"}}}\n' \
+  > "$ws/ai/mcp.json"
+out=$(sync --scenario local); rc=$?
+check "vibe: a stdio server is appended as an [[mcp_servers]] entry" \
+  'grep -q "^\[\[mcp_servers\]\]" "$home/.vibe/config.toml" && grep -q "^name = \"demo\"" "$home/.vibe/config.toml" && grep -q "^transport = \"stdio\"" "$home/.vibe/config.toml" && grep -q "^args = \[\"-x\", \"a b\"\]" "$home/.vibe/config.toml" && grep -q "^env = { K = \"v\" }" "$home/.vibe/config.toml"' \
+  "$out$(cat "$home/.vibe/config.toml")"
+check "vibe: existing settings are kept" \
+  'grep -q "^active_model = \"devstral\"" "$home/.vibe/config.toml" && grep -q "^permission = \"ask\"" "$home/.vibe/config.toml"' \
+  "$(cat "$home/.vibe/config.toml")"
+check "vibe: an sse server is reported and left out, exit 0" \
+  '[ $rc -eq 0 ] && printf "%s" "$out" | grep -q "conflict: .*old cannot be rendered" && ! grep -q "example.test/sse" "$home/.vibe/config.toml"' "$out"
+check "vibe: an http server is written as streamable-http with its headers as static auth" \
+  'grep -q "^transport = \"streamable-http\"" "$home/.vibe/config.toml" && grep -q "^\[mcp_servers.auth\]" "$home/.vibe/config.toml" && grep -q "^type = \"static\"" "$home/.vibe/config.toml" && grep -q "^headers = { \"X-API-Key\" = \"k\" }" "$home/.vibe/config.toml"' \
+  "$(cat "$home/.vibe/config.toml")"
+if command -v python3 >/dev/null && python3 -c "import tomllib" 2>/dev/null; then
+  check "vibe: the merged config.toml parses as TOML" \
+    'python3 -c "
+import sys, tomllib
+d = tomllib.load(open(sys.argv[1], \"rb\"))
+s = d[\"mcp_servers\"][0]
+w = d[\"mcp_servers\"][1]
+assert s[\"name\"] == \"demo\" and s[\"env\"] == {\"K\": \"v\"} and s[\"cwd\"] == \"/srv/x\" and d[\"tools\"][\"bash\"][\"permission\"] == \"ask\"
+assert w[\"name\"] == \"web\" and w[\"auth\"] == {\"type\": \"static\", \"headers\": {\"X-API-Key\": \"k\"}}
+" "$home/.vibe/config.toml"' "$(cat "$home/.vibe/config.toml")"
+fi
+after=$(cat "$home/.vibe/config.toml")
+out=$(sync --scenario local)
+check "vibe: a second run adds nothing" \
+  '[ "$(cat "$home/.vibe/config.toml")" = "$after" ] && ! printf "%s" "$out" | grep -q "config.toml (+"' "$out"
+
+reset
+mkdir -p "$home/.vibe"
+printf '[[mcp_servers]]\ntransport = "stdio"\nname = "demo"  # mine\ncommand = "other"\n' > "$home/.vibe/config.toml"
+before=$(cat "$home/.vibe/config.toml")
+out=$(sync --scenario local)
+check "vibe: a server already named in config.toml is left as-is" \
+  '[ "$(cat "$home/.vibe/config.toml")" = "$before" ]' "$out"
+
+reset
+mkdir -p "$home/.vibe"
+printf '{"mcpServers": {"demo": {"command": "demo-mcp"}}}\n' > "$ws/ai/mcp.json"
+out=$(sync --scenario cloud)
+check "vibe: cloud writes no MCP servers" '[ ! -e "$home/.vibe/config.toml" ]' "$out"
+out=$(sync --scenario local)
+check "vibe: a missing config.toml is created" 'grep -q "^name = \"demo\"" "$home/.vibe/config.toml"' "$out"
+
+# As Vibe saves its settings when it has no servers.
+printf 'active_model = "x"\nmcp_servers = []\n\n[tools.bash]\npermission = "ask"\n' > "$home/.vibe/config.toml"
+out=$(sync --scenario local)
+check "vibe: the blocks replace an empty mcp_servers list" \
+  '! grep -q "^mcp_servers =" "$home/.vibe/config.toml" && grep -q "^\[\[mcp_servers\]\]" "$home/.vibe/config.toml" && grep -q "^active_model" "$home/.vibe/config.toml" && grep -q "^\[tools.bash\]" "$home/.vibe/config.toml"' \
+  "$(cat "$home/.vibe/config.toml")"
+
+printf 'mcp_servers = [\n  { name = "mine", transport = "stdio", command = "x" },\n]\n' > "$home/.vibe/config.toml"
+before=$(cat "$home/.vibe/config.toml")
+out=$(sync --scenario local)
+check "vibe: an inline list of servers is reported and left as-is" \
+  '[ "$(cat "$home/.vibe/config.toml")" = "$before" ] && printf "%s" "$out" | grep -q "conflict: .*inline list"' "$out"
+
 # ── Dry run ──────────────────────────────────────────────────────────────────
 reset
 out=$(sync --dry-run); rc=$?
