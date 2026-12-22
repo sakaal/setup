@@ -85,4 +85,18 @@
   loop:
     - .zshenv
     - .bashrc
+
+# A ~/.inputrc replaces /etc/inputrc instead of adding to it, so it includes
+# the system file to keep the distro's key bindings. Each line goes in at the
+# top, the include last and so first, and an operator's own settings below win.
+- name: Turn off the terminal bell in readline (bash and others)
+  ansible.builtin.lineinfile:
+    path: "{{ home_dir }}/.inputrc"
+    create: true
+    mode: "0644"
+    insertbefore: BOF
+    line: "{{ item }}"
+  loop:
+    - set bell-style none
+    - $include /etc/inputrc
 ...
