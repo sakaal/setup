@@ -158,8 +158,8 @@ find) its own clone, and is ignored when you run from a working copy.
    leaves git identity untouched. The identity values live in the private
    workspace repo, never in this public one.
 7. Configures a machine-local baseline: global gitignore, `fetch.prune`, the
-   merged-branch cleanup helper `~/bin/git-branch-cleanup`, `~/.local/bin` on
-   PATH, and AI-assistant wiring. The agent-neutral sources — `ai/AGENTS.md`
+   merged-branch cleanup helper `~/bin/git-branch-cleanup`, `~/bin/git-pull-all`
+   to pull a workspace and every repository in it, `~/.local/bin` on PATH, and AI-assistant wiring. The agent-neutral sources — `ai/AGENTS.md`
    (instructions) and `ai/mcp.json` (MCP server list) — live in the private
    workspace repo, not here; `~/.config/ai/` holds stable symlinks to them.
    A single data-driven manifest, `agent-map.json`, maps every tool/class to

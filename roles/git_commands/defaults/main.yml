@@ -8,5 +8,7 @@ git_commands_man_dir: "{{ lookup('env', 'HOME') }}/.local/share/man"
 # Files in this role's files/ directory.
 git_commands_scripts:
   - git-branch-cleanup
-git_commands_man_pages: []
+  - git-pull-all
+git_commands_man_pages:
+  - git-pull-all.1
 ...

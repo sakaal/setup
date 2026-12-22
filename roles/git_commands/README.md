@@ -6,6 +6,7 @@ Installs Git subcommands: scripts named `git-<name>`, which Git runs as
 | Command | Does |
 |---|---|
 | `git branch-cleanup` | deletes merged branches once each is proven merged; `-h` is the reference |
+| `git pull-all` | pulls a repository and the ones directly inside it; `--help` opens its man page |
 
 ## Variables
 
