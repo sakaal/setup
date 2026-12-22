@@ -1,0 +1,24 @@
+---
+- name: Ensure the command and man page directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ git_commands_bin_dir }}"
+    - "{{ git_commands_man_dir }}/man1"
+
+- name: Install the commands
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ git_commands_bin_dir }}/{{ item }}"
+    mode: "0755"
+  loop: "{{ git_commands_scripts }}"
+
+- name: Install the man pages
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ git_commands_man_dir }}/man1/{{ item }}"
+    mode: "0644"
+  loop: "{{ git_commands_man_pages }}"
+...

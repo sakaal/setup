@@ -296,6 +296,8 @@ PAT mint, generation choices) belong here, not in `setup.sh`.
   (`* text=auto eol=lf`) regardless of the client's `core.autocrlf`.
 - **Console output**: severity-tagged, prefixed `✗ / ! / →`.
 - **Task files**: two-digit numbering (`01-discover.yml`, `02-ssh-keys.yml`, …).
+- **Roles**: a self-contained unit that needs nothing from the stages goes in
+  `roles/`, called from its stage; the ordered bootstrap stays in `tasks/`.
 - **Ansible modules**: FQCN (`ansible.builtin.command`, `community.general.ini_file`).
 - **Secrets**: `no_log: true` on every task that touches a secret value.
 - **YAML files**: end with `...` (document-end marker; makes truncation visible).
@@ -313,7 +315,7 @@ PAT mint, generation choices) belong here, not in `setup.sh`.
   `setup.yml`; stage 01 is `always`-tagged and otherwise calls pass-cli), never
   a full run.
 - **`files/ai-distill` / `files/ai-harvest` / `files/ai-sync` /
-  `files/git-branch-cleanup` / `cloud.sh`**: `bash tests/test-<name>.sh` —
+  `cloud.sh` / the scripts in `roles/git_commands/files`**: `bash tests/test-<name>.sh` —
   self-contained in a mktemp dir, safe to run as-is.
 
 ## Releases

@@ -1,0 +1,63 @@
+.TH GIT-PULL-ALL 1 2026-12-22 "" "Git Commands"
+.SH NAME
+git-pull-all \- Run git pull in several repositories
+.SH SYNOPSIS
+\fIgit pull-all\fR [<options>] [--] [<directory>...]
+.SH DESCRIPTION
+Runs \fBgit pull\fR in each <directory> that is the top of a working tree, and then
+in each working tree directly below it. The default is the current directory.
+.PP
+Submodules found below a <directory> are left to their superproject; use
+\fB--recurse-submodules\fR or \fBsubmodule.recurse\fR to update them with it. A
+submodule given as <directory> is pulled like any other repository.
+.PP
+How changes are integrated is up to \fBgit pull\fR and its configuration, such as
+\fBpull.rebase\fR and \fBpull.ff\fR. A repository is skipped if its HEAD is detached
+or its branch has no upstream. A pull that fails does not stop the others.
+.SH OPTIONS
+.TP
+-q, --quiet
+Report only errors.
+.TP
+--porcelain
+Print one line per repository to standard output, in the format below.
+.TP
+-z
+Terminate entries with NUL instead of newline. Implies \fB--porcelain\fR.
+.PP
+\fB-v\fR, \fB--progress\fR, \fB--rebase\fR, \fB--ff\fR, \fB--ff-only\fR, \fB--autostash\fR, \fB--stat\fR,
+\fB--verify-signatures\fR, \fB--prune\fR and \fB--recurse-submodules\fR are passed to
+\fBgit-pull\fR(1).
+.SH PORCELAIN FORMAT
+.nf
+<flag> <old-object-id> <new-object-id> <path>
+.fi
+.PP
+The object IDs are those of HEAD before and after. <path> is printed verbatim;
+use \fB-z\fR if it may contain a newline. <flag> is one of:
+.TP
+(space)
+HEAD moved forward from the old commit.
+.TP
++
+HEAD moved to a commit that does not contain the old one, as after a rebase.
+.TP
+*
+The branch had no commits before.
+.TP
+=
+Up to date.
+.TP
+!
+The pull failed.
+.TP
+-
+Skipped.
+.SH EXIT STATUS
+0 if no pull failed, 1 if any did, 128 on a fatal error, 129 on a usage error.
+.SH EXAMPLES
+.TP
+git pull-all ~/src
+Pull \fI~/src\fR, if it is a repository, and every repository in it.
+.SH SEE ALSO
+\fBgit-pull\fR(1), \fBgit-config\fR(1)

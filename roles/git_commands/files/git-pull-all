@@ -1,0 +1,173 @@
+#!/bin/sh
+#
+# Run "git pull" in each of several repositories. See git-pull-all(1).
+
+OPTIONS_SPEC="\
+git pull-all [<options>] [--] [<directory>...]
+--
+q,quiet              be more quiet
+v,verbose            be more verbose
+progress             force progress reporting
+porcelain            machine-readable output
+z                    terminate porcelain entries with NUL
+ Options passed to git pull
+r,rebase?(false|true|merges|interactive)  incorporate changes by rebasing rather than merging
+ff                   allow fast-forward
+ff-only              abort if fast-forward is not possible
+autostash            automatically stash/stash pop before and after
+stat                 show a diffstat at the end of the merge
+verify-signatures    verify that the named commit has a valid GPG signature
+p,prune              prune remote-tracking branches no longer on remote
+recurse-submodules?(yes|on-demand|no)  control for recursive fetching of submodules
+"
+
+eval "$(
+	printf '%s\n' "$OPTIONS_SPEC" |
+	git rev-parse --parseopt --stuck-long -- "$@" ||
+	echo exit $?
+)"
+
+quiet=
+porcelain=
+eol='\n'
+pull_opts=
+found=
+status=0
+
+fatal () {
+	printf >&2 'fatal: %s\n' "$*"
+	exit 128
+}
+
+# <flag> <old-oid> <new-oid> <path>, after "git fetch --porcelain"
+report () {
+	test -z "$porcelain" || printf "%s %s %s %s$eol" "$@"
+}
+
+skip () {
+	test -n "$quiet$porcelain" || 
+	printf >&2 "warning: skipping '%s': %s\n" "$1" "$2"
+	report '-' "$old" "$old" "$1"
+}
+
+fail () {
+	printf >&2 "error: could not pull '%s'\n" "$1"
+	report '!' "$old" "$(oid "$1")" "$1"
+	status=1
+}
+
+# The commit at HEAD, or the null object ID when there is none.
+oid () {
+	git -C "$1" rev-parse --verify --quiet HEAD 2>/dev/null ||
+	echo 0000000000000000000000000000000000000000
+}
+
+# A submodule belongs at the commit its superproject records, so it is
+# up to "git pull --recurse-submodules" in the superproject to move it.
+is_submodule () {
+	test -n "$(git -C "$1" rev-parse --show-superproject-working-tree 2>/dev/null)"
+}
+
+pull () {
+	found=t
+	old=$(oid "$1")
+
+	head=$(git -C "$1" symbolic-ref --quiet HEAD)
+	case $? in
+	0)	;;
+	1)	skip "$1" "HEAD is detached"
+		return ;;
+	*)	fail "$1"
+		return ;;
+	esac
+
+	branch=${head#refs/heads/}
+	if ! git -C "$1" config --get "branch.$branch.merge" >/dev/null
+	then
+		skip "$1" "no upstream configured for branch '$branch'"
+		return
+	fi
+
+	if test -n "$porcelain"
+	then
+		eval "git -C \"\$1\" pull --quiet $pull_opts" >/dev/null
+	else
+		test -n "$quiet" || printf 'Pulling %s\n' "$1"
+		eval "git -C \"\$1\" pull $pull_opts"
+	fi || {
+		fail "$1"
+		return
+	}
+
+	test -n "$porcelain" || return 0
+	new=$(oid "$1")
+	if test "$old" = "$new"
+	then
+		report '=' "$old" "$new" "$1"
+	elif test -z "$(echo "$old" | tr -d 0)"
+	then
+		report '*' "$old" "$new" "$1"
+	elif git -C "$1" merge-base --is-ancestor "$old" "$new"
+	then
+		report ' ' "$old" "$new" "$1"
+	else
+		report '+' "$old" "$new" "$1"
+	fi
+}
+
+while test $# != 0
+do
+	case "$1" in
+	--quiet)
+		quiet=t
+		pull_opts="$pull_opts --quiet" ;;
+	--no-quiet)
+		quiet=
+		pull_opts="$pull_opts --no-quiet" ;;
+	--porcelain)
+		porcelain=t ;;
+	--no-porcelain)
+		porcelain= ;;
+	-z)
+		porcelain=t
+		eol='\000' ;;
+	--)
+		shift
+		break ;;
+	*)
+		pull_opts="$pull_opts $(git rev-parse --sq-quote "$1")" ;;
+	esac
+	shift
+done
+
+# Work on the repositories named, not one inherited from the environment,
+# but keep "git -c <name>=<value>".
+# shellcheck disable=SC2046 # one name per word
+unset $(git rev-parse --local-env-vars | grep -v '^GIT_CONFIG_')
+
+test $# != 0 || set -- .
+
+for dir
+do
+	test -d "$dir" || fatal "cannot change to '$dir': No such file or directory"
+done
+
+for dir
+do
+	test "$dir" = / || dir=${dir%/}
+	test -e "$dir/.git" && pull "$dir"
+	case "$dir" in
+	.)	prefix= ;;
+	/)	prefix=/ ;;
+	*)	prefix=$dir/ ;;
+	esac
+	for sub in "$prefix"* "$prefix".[!.]* "$prefix"..?*
+	do
+		test ! -L "$sub" && test -e "$sub/.git" &&
+		! is_submodule "$sub" && pull "$sub"
+	done
+done
+
+test -n "$found" || fatal "no git repositories found"
+
+exit $status
