@@ -141,6 +141,11 @@ find) its own clone, and is ignored when you run from a working copy.
      `pass-cli` via Proton's official installer into `~/.local/bin`. On
      Enterprise Linux (RHEL, AlmaLinux, Rocky) it first enables EPEL for the
      detected major version, since `pipx` is packaged only there.
+   - **Developer tools** (pnpm and the AI assistants) come from Homebrew or
+     the distro's enabled repositories where those package them, and otherwise
+     from the tool's own installer. One that is already installed is left as
+     it is. Packaged tools are updated by the package manager, or by
+     `setup.sh --upgrade`.
    - **Both**: Ansible is installed via `pipx` (`--include-deps`), so it
      always ships the `community.general` collection the playbook needs.
 3. Logs in to Proton Pass via `pass-cli login` (interactive, one-time).

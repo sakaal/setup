@@ -6,8 +6,11 @@
 # is wired the same run or the next, and the playbook is idempotent either way.
 # One file per tool (imported below): each install is bespoke, so it stays
 # self-contained rather than looped. Every one is idempotent, install-if-missing
-# — safe to re-run — and prefers the tool's official installer. Adding a tool is
-# a new 09-ai-tool-<name>.yml plus a line here. Imported by setup.yml
+# — safe to re-run — and uses the tool's official installer only where the
+# platform's package manager has no package. Installing a distro package needs
+# sudo, which the playbook never uses, so setup.sh does that before the handoff
+# (install_packaged_tools). Adding a tool is a new 09-ai-tool-<name>.yml plus a
+# line here, and a line there once a distro packages it. Imported by setup.yml
 # immediately before 09-ai-config.yml.
 
 - name: Install Claude Code

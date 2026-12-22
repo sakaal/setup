@@ -1,21 +1,37 @@
 ---
-# 09-ai-tool-mistral-vibe.yml — install Mistral Vibe CLI. Official installer
-# (curl-piped shell script) lands the binary in ~/.local/bin and the app data
-# under ~/.vibe — the user-isolated layout this repo prefers, on macOS and
-# Linux alike. The tool self-updates, so `creates:` installs it only when that
-# binary is absent. The installer fails when `vibe` is not on the PATH it was
-# started with, even though it has installed it, and on a fresh machine
-# nothing has put ~/.local/bin there yet, so the task does. The pipe runs
-# under bash with `set -o pipefail` so a failed download fails the task
+# 09-ai-tool-mistral-vibe.yml — install Mistral Vibe CLI when it is absent.
+# macOS: Homebrew formula.
+# Linux: the official installer, which lands the binary in ~/.local/bin; no
+# supported distro packages it. That installer fails when `vibe` is not on the
+# PATH it was started with, even though it has installed it, and on a fresh
+# machine nothing has put ~/.local/bin there yet, so the task does. The pipe
+# runs under bash with `set -o pipefail` so a failed download fails the task
 # instead of being masked by the installer's exit status. Imported by
 # 09-ai-tools.yml.
 
-- name: Install Mistral Vibe CLI (official installer)
+- name: Detect Mistral Vibe CLI
+  ansible.builtin.import_tasks: tool-probe.yml
+  vars:
+    tool: vibe
+  tags: [ai-tools]
+
+- name: Install Mistral Vibe CLI (Homebrew on macOS)
+  community.general.homebrew:
+    name: mistral-vibe
+    state: present
+    # Prefer the Apple Silicon prefix setup.sh uses over a stale Intel one.
+    path: /opt/homebrew/bin:/usr/local/bin
+  when:
+    - ansible_facts['system'] | default('') == "Darwin"
+    - tool_missing
+  tags: [ai-tools]
+
+- name: Install Mistral Vibe CLI (official installer on Linux)
   ansible.builtin.shell:
     cmd: set -o pipefail && curl -fsSL https://mistral.ai/vibe/install.sh | bash
     executable: /bin/bash
-    creates: "{{ home_dir }}/.local/bin/vibe"
   environment:
-    PATH: "{{ home_dir }}/.local/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
+    PATH: "{{ user_path }}"
+  when: tool_wants_native
   tags: [ai-tools]
 ...

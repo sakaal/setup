@@ -1,19 +1,44 @@
 ---
-# 09-ai-tool-codex-cli.yml — install OpenAI Codex CLI. Official native installer
-# (OpenAI's recommended method; a native binary, no Node.js runtime dependency).
-# It installs to $CODEX_INSTALL_DIR or $HOME/.local/bin and symlinks
-# ~/.local/bin/codex — the user-isolated layout this repo prefers, on macOS and
-# Linux alike. The tool self-updates (`codex --upgrade` / `codex update`), so
-# `creates:` installs it only when that binary is absent. The pipe runs under
-# bash with `set -o pipefail` so a failed download fails the task instead of
-# being masked by the installer's exit status. CODEX_NON_INTERACTIVE=1 suppresses
-# its "Start Codex now?" prompt, which otherwise reads /dev/tty even when piped.
+# 09-ai-tool-codex-cli.yml — install OpenAI Codex CLI when it is absent.
+# macOS: Homebrew cask.
+# Linux: the distro package where the enabled repositories offer one, which
+# setup.sh has installed by now; otherwise the official native installer (a
+# native binary, no Node.js runtime dependency), which symlinks
+# ~/.local/bin/codex. The pipe runs under bash with `set -o pipefail` so a
+# failed download fails the task instead of being masked by the installer's
+# exit status. CODEX_NON_INTERACTIVE=1 suppresses its "Start Codex now?"
+# prompt, which otherwise reads /dev/tty even when piped.
 # Imported by 09-ai-tools.yml.
 
-- name: Install OpenAI Codex CLI (official native installer)
+- name: Detect OpenAI Codex CLI
+  ansible.builtin.import_tasks: tool-probe.yml
+  vars:
+    tool: codex
+  tags: [ai-tools]
+
+- name: Install OpenAI Codex CLI (Homebrew cask on macOS)
+  community.general.homebrew_cask:
+    name: codex
+    state: present
+    # Prefer the Apple Silicon prefix setup.sh uses over a stale Intel one.
+    path: /opt/homebrew/bin:/usr/local/bin
+  when:
+    - ansible_facts['system'] | default('') == "Darwin"
+    - tool_missing
+  tags: [ai-tools]
+
+- name: Install OpenAI Codex CLI (official native installer on Linux)
   ansible.builtin.shell:
     cmd: set -o pipefail && curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh
     executable: /bin/bash
-    creates: "{{ home_dir }}/.local/bin/codex"
+  when: tool_wants_native
+  tags: [ai-tools]
+
+# The native installer creates it, a package does not, and 09-ai-config.yml
+# wires only a tool whose config directory exists.
+- name: Ensure the OpenAI Codex CLI config directory exists
+  ansible.builtin.file:
+    path: "{{ home_dir }}/.codex"
+    state: directory
   tags: [ai-tools]
 ...

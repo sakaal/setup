@@ -381,6 +381,108 @@ linux_pkg_install() {
   esac
 }
 
+# linux_pkg_upgrade PKG — upgrade PKG if it is installed as a package.
+linux_pkg_upgrade() {
+  case "$LINUX_FAMILY" in
+    debian)
+      [[ "$(dpkg-query -W -f '${db:Status-Status}' "$1" 2>/dev/null)" == installed ]] || return 0
+      run sudo apt-get install -y --only-upgrade "$1" ;;
+    rhel)
+      rpm -q "$1" >/dev/null 2>&1 || return 0
+      run sudo dnf upgrade -y "$DNF_SKIP_DOWN" "$1" ;;
+    arch)
+      pacman -Q "$1" >/dev/null 2>&1 || return 0
+      run sudo pacman -S --needed --noconfirm "$1" ;;
+  esac
+}
+
+# One unreachable repository otherwise fails every dnf command, whichever
+# repository the package is in.
+DNF_SKIP_DOWN='--setopt=*.skip_if_unavailable=1'
+
+# linux_pkg_offered PKG — 0 if a reachable repository offers PKG, 1 if none
+# does, 2 if one that is known to offer it can't be reached now.
+linux_pkg_offered() {
+  local found
+  case "$LINUX_FAMILY" in
+    debian) LC_ALL=C apt-cache policy "$1" 2>/dev/null | grep -q 'Candidate: [^(]' ;;
+    rhel)
+      found="$(dnf -q "$DNF_SKIP_DOWN" repoquery "$1" 2>/dev/null)"
+      [[ -n "$found" ]] && return 0
+      # The cache still lists what a repository that is down offered before.
+      found="$(dnf -q -C "$DNF_SKIP_DOWN" repoquery "$1" 2>/dev/null)"
+      [[ -n "$found" ]] && return 2
+      return 1 ;;
+    arch)   pacman -Si "$1" >/dev/null 2>&1 ;;
+    *)      return 1 ;;
+  esac
+}
+
+# install_packaged_tools — install the developer tools the enabled repositories
+# package, before the playbook, whose stages fall back to a tool's own installer
+# when it is still missing. A tool already present is left as it is, whatever
+# installed it. No vendor repository is added, but one the operator has enabled
+# counts. Best-effort: a tool whose package could not be installed goes into
+# PACKAGES_DUE, which keeps the playbook from installing a native copy that would
+# keep the package out on every later run. The table is read on fd 3 so that
+# nothing run in the loop can consume it.
+PACKAGES_DUE=""
+install_packaged_tools() {
+  local bin debian rhel arch pkg
+  while read -r -u 3 bin debian rhel arch; do
+    case "$LINUX_FAMILY" in
+      debian) pkg="$debian" ;;
+      rhel)   pkg="$rhel" ;;
+      arch)   pkg="$arch" ;;
+      *)      pkg=- ;;
+    esac
+    [[ "$pkg" == - ]] && continue
+    if runnable "$bin"; then
+      if $UPGRADE; then
+        linux_pkg_upgrade "$pkg" || warn "$bin: package upgrade failed (continuing)"
+      fi
+      continue
+    fi
+    linux_pkg_offered "$pkg"
+    case $? in
+      0) ;;
+      1) continue ;;
+      *)
+        warn "$bin: the repository that packages it is unreachable; retried next run"
+        PACKAGES_DUE+=" $bin"
+        continue ;;
+    esac
+    info "Installing $bin from the distro package $pkg..."
+    if [[ "$LINUX_FAMILY" == rhel ]]; then
+      linux_pkg_install "$DNF_SKIP_DOWN" "$pkg"
+    else
+      linux_pkg_install "$pkg"
+    fi
+    hash -r 2>/dev/null || true
+    if $DRY_RUN || runnable "$bin"; then
+      ok "$bin installed"
+    else
+      warn "$bin: package install failed; retried next run"
+      PACKAGES_DUE+=" $bin"
+    fi
+  done 3<<'EOF'
+claude  claude-code  claude-code  -
+codex   -            -            openai-codex
+pnpm    pnpm         pnpm         pnpm
+EOF
+}
+
+# upgrade_brew_dev_tools — upgrade the developer tools the playbook installed
+# from Homebrew. One installed another way is left to its own updater.
+upgrade_brew_dev_tools() {
+  local name
+  for name in claude-code codex copilot-cli mistral-vibe pnpm; do
+    brew list "$name" >/dev/null 2>&1 || continue
+    info "Upgrading $name..."
+    run brew upgrade "$name" || warn "$name: brew upgrade failed (continuing)"
+  done
+}
+
 # ensure_epel MAJOR — enable EPEL on Enterprise Linux MAJOR, where some tools
 # (pipx) are packaged only there. Alma/Rocky/CentOS ship epel-release in their
 # own extras repo and Oracle Linux ships oracle-epel-release-elN; RHEL proper
@@ -618,6 +720,10 @@ esac
 
 ensure_gh
 $SKIP_CREDENTIALS || ensure_pass_cli
+case "$PLATFORM" in
+  mac)   if $UPGRADE; then upgrade_brew_dev_tools; fi ;;
+  linux) install_packaged_tools ;;
+esac
 ensure_ansible
 
 # ── Proton Pass authentication ────────────────────────────────────
@@ -654,6 +760,10 @@ case "$WORKSPACE_DIR" in
   *)        ANSIBLE_ARGS+=(-e "workspace_dir=$WORKSPACE_DIR")
             ok "Workspace dir: ~/$WORKSPACE_DIR (override)" ;;
 esac
+if [[ -n "${PACKAGES_DUE:-}" ]]; then
+  # JSON, so that several names stay one value.
+  ANSIBLE_ARGS+=(-e "{\"packages_due\": \"${PACKAGES_DUE# }\"}")
+fi
 if $DRY_RUN; then
   ANSIBLE_ARGS+=(--check)
 fi

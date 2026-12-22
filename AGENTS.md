@@ -163,8 +163,8 @@ own directory, use `$SCRIPT_DIR` (resolved early in `setup.sh`).
 
 The enrolled tools are installed by `tasks/09-ai-tools.yml`, which imports one
 file per tool (`09-ai-tool-<name>.yml`) — each an idempotent, install-if-missing
-step preferring the tool's official installer — immediately before
-`09-ai-config.yml`. The configuration stage deploys the manifest and runs
+step that prefers the platform's package manager (see Platform handling) —
+immediately before `09-ai-config.yml`. The configuration stage deploys the manifest and runs
 `ai-sync`, which wires a tool once its config
 directory exists (which its `detect` entry keys on), so wiring lands the same
 run for a tool whose installer creates that directory and the next run
@@ -250,6 +250,16 @@ emitters. Three principles:
 Threat model and requirements: `docs/ai-pipeline-threat-model.md`.
 
 ## Platform handling (realizes 6)
+
+A developer tool comes from the platform's package manager where that has it:
+Homebrew on macOS, the enabled repositories of the distro on Linux, including a
+vendor repository the operator has enabled. The tool's own installer is the
+fallback. On Linux `setup.sh` installs the packages before the playbook
+(`install_packaged_tools`), because that needs sudo and the playbook uses none;
+the playbook then installs whatever no repository offers. A package that could
+not be installed is retried on the next run rather than replaced by a native
+copy. A tool that already runs is left alone, whatever installed it, and so is
+a file already in its place in `~/.local/bin` (`tasks/tool-probe.yml`).
 
 Install side by side, never touching the system interpreter: Homebrew on macOS;
 the distro-native manager (dnf/apt/pacman) plus user-isolated `pipx` on Linux.

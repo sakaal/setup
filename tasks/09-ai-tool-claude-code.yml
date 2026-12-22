@@ -1,16 +1,41 @@
 ---
-# 09-ai-tool-claude-code.yml — install Claude Code. Official native installer
-# (not Homebrew): the script lands in ~/.local/share/claude and symlinks
-# ~/.local/bin/claude — the user-isolated layout this repo prefers, on macOS and
-# Linux alike. The tool self-updates, so `creates:` installs it only when that
-# binary is absent. The pipe runs under bash with `set -o pipefail` so a failed
-# download fails the task instead of being masked by the installer's exit
-# status. Imported by 09-ai-tools.yml.
+# 09-ai-tool-claude-code.yml — install Claude Code when it is absent.
+# macOS: Homebrew cask.
+# Linux: the distro package where the enabled repositories offer one, which
+# setup.sh has installed by now; otherwise the official native installer, which
+# lands in ~/.local/share/claude and symlinks ~/.local/bin/claude. The pipe runs
+# under bash with `set -o pipefail` so a failed download fails the task instead
+# of being masked by the installer's exit status. Imported by 09-ai-tools.yml.
 
-- name: Install Claude Code (official native installer)
+- name: Detect Claude Code
+  ansible.builtin.import_tasks: tool-probe.yml
+  vars:
+    tool: claude
+  tags: [ai-tools]
+
+- name: Install Claude Code (Homebrew cask on macOS)
+  community.general.homebrew_cask:
+    name: claude-code
+    state: present
+    # Prefer the Apple Silicon prefix setup.sh uses over a stale Intel one.
+    path: /opt/homebrew/bin:/usr/local/bin
+  when:
+    - ansible_facts['system'] | default('') == "Darwin"
+    - tool_missing
+  tags: [ai-tools]
+
+- name: Install Claude Code (official native installer on Linux)
   ansible.builtin.shell:
     cmd: set -o pipefail && curl -fsSL https://claude.ai/install.sh | bash
     executable: /bin/bash
-    creates: "{{ home_dir }}/.local/bin/claude"
+  when: tool_wants_native
+  tags: [ai-tools]
+
+# The native installer creates it, a package does not, and 09-ai-config.yml
+# wires only a tool whose config directory exists.
+- name: Ensure the Claude Code config directory exists
+  ansible.builtin.file:
+    path: "{{ home_dir }}/.claude"
+    state: directory
   tags: [ai-tools]
 ...
