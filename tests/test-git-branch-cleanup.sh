@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# test-git-branch-cleanup.sh — exercises files/git-branch-cleanup against real
+# test-git-branch-cleanup.sh — exercises git-branch-cleanup against real
 # repositories built in a mktemp dir. Self-contained; safe to run as-is.
 #
 # Two premise cases pin down why git's own merged check is the wrong tool in
@@ -14,7 +14,7 @@
 
 set -uo pipefail
 
-script=$(cd "$(dirname "$0")/.." && pwd)/files/git-branch-cleanup
+script=$(cd "$(dirname "$0")/.." && pwd)/roles/git_commands/files/git-branch-cleanup
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

@@ -3,8 +3,8 @@
 # credential (those are stages 02–04).  Currently: deploy a global gitignore so
 # OS/editor cruft (.DS_Store, swap files, …) never enters a repo on this
 # machine, point git's global core.excludesfile at it, prune dead
-# remote-tracking refs on every fetch, and deploy the merged-branch cleanup
-# helper.
+# remote-tracking refs on every fetch, and install the Git commands
+# (roles/git_commands).
 
 - name: Deploy global gitignore
   ansible.builtin.copy:
@@ -26,19 +26,14 @@
     name: fetch.prune
     value: "true"
 
-- name: Ensure ~/bin exists
-  ansible.builtin.file:
-    path: "{{ home_dir }}/bin"
-    state: directory
-    mode: "0755"
-
 # ~/bin is on PATH wherever the distro's skeleton .profile puts it there
 # (Debian and Ubuntu do, when the directory exists), which also gives the
-# `git branch-cleanup` subcommand form.  macOS zsh does not, so callers use
-# the absolute path, as the other ~/bin helpers here do.
-- name: Deploy the merged-branch cleanup helper
-  ansible.builtin.copy:
-    src: git-branch-cleanup
-    dest: "{{ home_dir }}/bin/git-branch-cleanup"
-    mode: "0755"
+# `git <name>` subcommand form.  macOS zsh does not, so callers use the
+# absolute path, as the other ~/bin helpers here do.
+- name: Install the Git commands
+  ansible.builtin.import_role:
+    name: git_commands
+  vars:
+    git_commands_bin_dir: "{{ home_dir }}/bin"
+    git_commands_man_dir: "{{ home_dir }}/.local/share/man"
 ...
