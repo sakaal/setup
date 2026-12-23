@@ -13,6 +13,9 @@
 
   vars:
     home_dir: "{{ lookup('env', 'HOME') }}"
+    # PATH with the user-local tools on it: on a fresh machine nothing has put
+    # ~/.local/bin there yet.
+    user_path: "{{ home_dir }}/.local/bin:{{ lookup('env', 'PATH') }}"
     # Workspace manifest repository. setup.sh passes this via -e (extra-vars,
     # highest precedence) from its optional positional argument; the default
     # here is what a direct `ansible-playbook` invocation gets.
