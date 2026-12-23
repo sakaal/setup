@@ -30,6 +30,17 @@ echo '{}' > "$H/.claude/projects/-p-foo/session.jsonl"
 echo '{}' > "$H/.claude/projects/-p-bar/session.jsonl"
 echo '# global' > "$H/.claude/memory/global.md"
 
+# Mistral Vibe sessions — the transcript stays raw, the bookkeeping beside it
+# is meta, and a session in the older layout is still cataloged.
+VIBE_LOGS="$H/.vibe/logs/session"
+mkdir -p "$VIBE_LOGS/unified/s1/"{chunks,journal,generations/g1} \
+         "$VIBE_LOGS/session_old_1"
+echo '[]' > "$VIBE_LOGS/unified/s1/chunks/c1.json"
+echo '{}' > "$VIBE_LOGS/unified/s1/journal/1.jsonl"
+echo '{}' > "$VIBE_LOGS/unified/s1/generations/g1/manifest.json"
+echo '{}' > "$VIBE_LOGS/unified/s1/meta.json"
+echo '{}' > "$VIBE_LOGS/session_old_1/messages.jsonl"
+
 # Fully literal path that is an operator-managed symlink — followed by
 # design (the literal prefix is operator trust); must be cataloged.
 echo '{}' > "$OUTSIDE/history-real.jsonl"
@@ -73,7 +84,17 @@ expected_suffixes = sorted([
     "/.claude/projects/-p-bar/session.jsonl",
     "/.claude/memory/global.md",
     "/.claude/history.jsonl",
+    "/.vibe/logs/session/unified/s1/chunks/c1.json",
+    "/.vibe/logs/session/unified/s1/journal/1.jsonl",
+    "/.vibe/logs/session/unified/s1/generations/g1/manifest.json",
+    "/.vibe/logs/session/unified/s1/meta.json",
+    "/.vibe/logs/session/session_old_1/messages.jsonl",
 ])
+meta_suffixes = (
+    "/MEMORY.md",
+    "/unified/s1/meta.json",
+    "/unified/s1/generations/g1/manifest.json",
+)
 
 failures = []
 if len(urls) != len(expected_suffixes):
@@ -89,9 +110,10 @@ for token in ("SECRET", "evil", "notes.txt", "outside"):
 refinement_by_class = {"memory": "derived", "memory-global": "derived",
                        "history": "raw", "transcripts": "raw"}
 for r in catalog["resources"]:
-    # MEMORY.md is the index — a more-specific entry classes it meta, overriding
-    # the memory-dir entry that would otherwise make it derived.
-    expected = "meta" if r["url"].endswith("/MEMORY.md") else \
+    # Bookkeeping (the MEMORY.md index, Vibe's session metadata and snapshots) —
+    # a more-specific entry classes it meta, overriding the directory entry that
+    # would otherwise make it derived or raw.
+    expected = "meta" if r["url"].endswith(meta_suffixes) else \
         refinement_by_class.get(r["class"])
     if r.get("refinement") != expected:
         failures.append("%s: refinement %r, expected %r"
