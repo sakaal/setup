@@ -6,12 +6,12 @@ tools, keys, projects, and every AI coding agent configured from one command.
 Installs the toolchain, deploys SSH keys and credentials from Proton Pass,
 populates the workspace directory (`~/<repo-name>/`) with your project
 repos, and gives your agentic AI tools — Claude Code, Codex CLI, Gemini CLI,
-Cursor, GitHub Copilot — one shared, agent-neutral configuration: a single
-`AGENTS.md` for instructions and a single `mcp.json` for MCP servers,
-version-controlled in your private workspace repo and linked into each
-tool's own config location. Use any agent, or all of them side by side —
-they read the same brief. Adopt a new one or drop one without reconfiguring
-anything.
+Cursor, GitHub Copilot, Mistral Vibe — one shared, agent-neutral
+configuration: a single `AGENTS.md` for instructions and a single `mcp.json`
+for MCP servers, version-controlled in your private workspace repo and linked
+into each tool's own config location. Use any agent, or all of them side by
+side — they read the same brief. Adopt a new one or drop one without
+reconfiguring anything.
 
 Your agent brief stays private: the instructions and server list live in
 your own repo, not in public dotfiles — this repo ships only the mechanism.
